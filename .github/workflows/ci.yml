@@ -50,14 +50,18 @@ jobs:
       - name: Validate schema and existing-database migration
         run: |
           psql -v ON_ERROR_STOP=1 -f database/schema.sql
+          # UI-07 權限異動紀錄遷移須可在已有資料表的資料庫重複執行
+          psql -v ON_ERROR_STOP=1 -f database/add_role_change_logs.sql
           psql -v ON_ERROR_STOP=1 -c "DROP INDEX public.registrations_one_active"
           psql -v ON_ERROR_STOP=1 -f database/add_registrations_one_active.sql
           INDEX_EXISTS=$(psql -tAc "SELECT to_regclass('public.registrations_one_active') IS NOT NULL")
           test "$INDEX_EXISTS" = "t"
           psql -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO users (name, email) VALUES ('CI User', 'ci-user@example.com');
-          INSERT INTO events (title, description, location, manager_id, starts_at, ends_at)
-          VALUES ('CI Event', 'Migration check', 'CI', NULL, NOW(), NOW() + INTERVAL '1 hour');
+          INSERT INTO events (title, description, location, manager_id, starts_at, ends_at,
+                              registration_opens_at, registration_closes_at)
+          VALUES ('CI Event', 'Migration check', 'CI', NULL, NOW(), NOW() + INTERVAL '1 hour',
+                  NOW() - INTERVAL '2 hours', NOW() - INTERVAL '1 hour');
           INSERT INTO registrations (user_id, event_id, status) VALUES (1, 1, 'registered');
           SQL
           if psql -v ON_ERROR_STOP=1 -c "INSERT INTO registrations (user_id, event_id, status) VALUES (1, 1, 'registered')"; then

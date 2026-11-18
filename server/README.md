@@ -128,7 +128,7 @@ Authorization: Bearer <jwt>
 
 ## US-06：授予與撤銷活動管理者權限
 
-此 API 僅允許 JWT 角色為 `admin` 的系統管理員使用：
+此 API 僅允許**資料庫目前角色**為 `admin` 的系統管理員使用（UI-07 起不再以 JWT 內的角色授權，撤權後舊 Token 立即失效）：
 
 ```http
 PATCH /api/admin/users/7/role
@@ -142,6 +142,17 @@ Content-Type: application/json
 - `user`：撤銷活動管理者權限。
 - 其他角色回傳 `400`，非 admin 呼叫回傳 `403`。
 - 系統管理員帳號本身不可透過此 API 降權。
+- 每次實際變更都寫入 `role_change_logs`（操作者、對象、前後角色、時間），與角色更新在同一條 SQL 內完成；角色未改變時不新增紀錄。
+
+## UI-07：使用者權限管理
+
+頁面 `admin-users.html`，另新增 `GET /api/admin/users`（帳號查詢）與 `GET /api/admin/role-changes`（最近異動紀錄），皆僅限系統管理員。
+既有資料庫須先備份再執行 `database/add_role_change_logs.sql`。完整說明見 [UI-07 文件](../docs/ui-07.md)。
+
+```powershell
+npm.cmd run test:ui07
+npm.cmd run preview:ui07   # http://127.0.0.1:8127/__test__/login/admin
+```
 
 執行測試：
 
@@ -154,4 +165,5 @@ npm.cmd test
 
 每個 Pull Request 都會由 `.github/workflows/ci.yml` 執行完整 Node 測試，
 並啟動真實 PostgreSQL 16 建立 schema、移除索引後重跑既有資料庫遷移，
-確認 `add_registrations_one_active.sql` 能重新建立索引，並實際拒絕重複有效報名。
+確認 `add_registrations_one_active.sql` 能重新建立索引，並實際拒絕重複有效報名；
+也會在已有資料表的資料庫重複執行 `add_role_change_logs.sql`。

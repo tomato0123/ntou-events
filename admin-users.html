@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="系統管理員授予或撤銷使用者的活動管理者權限。">
+  <title>使用者權限管理｜海大活動報名系統</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin-users.css">
+  <script src="api-config.js" defer></script>
+  <script src="auth-session.js" defer></script>
+  <script src="admin-users.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html" aria-label="海大活動報名系統首頁"><span class="brand-mark" aria-hidden="true">海</span><span>海大活動報名系統<small>NTOU CAMPUS EVENTS</small></span></a>
+      <nav aria-label="主要導覽"><a href="index.html">活動探索</a><a href="manager.html">活動管理</a><a class="nav-active" href="admin-users.html" aria-current="page">權限管理</a></nav>
+    </div>
+  </header>
+
+  <main id="main" class="admin-main">
+    <div class="admin-heading">
+      <p class="eyebrow">SYSTEM ADMIN</p>
+      <h1>使用者權限管理</h1>
+      <p class="admin-intro">授予或撤銷使用者的活動管理者權限。僅限系統管理員使用，每次變更都會留下紀錄。</p>
+    </div>
+
+    <!-- 尚未登入或不是系統管理員時顯示。正式登入由 US-02／UI-03 提供，本頁不提供測試登入。 -->
+    <section id="login-panel" class="admin-card" aria-labelledby="login-title" hidden>
+      <h2 id="login-title">需要系統管理員登入</h2>
+      <p id="login-status" class="status-box" role="status" aria-live="polite"></p>
+      <p class="hint">請先以系統管理員帳號登入後再開啟本頁。</p>
+    </section>
+
+    <div id="admin-panel" hidden>
+      <div class="account-bar">
+        <span id="account-info"></span>
+        <button id="logout" class="button button-outline button-small" type="button">登出</button>
+      </div>
+
+      <section class="admin-card" aria-labelledby="search-title">
+        <h2 id="search-title" class="sr-only">搜尋帳號</h2>
+        <form id="search-form" class="search-row" role="search">
+          <label for="user-search">搜尋帳號</label>
+          <input id="user-search" type="search" maxlength="100" placeholder="輸入姓名或 Email" autocomplete="off">
+          <button class="button" type="submit">搜尋</button>
+        </form>
+        <p class="hint">空白搜尋會列出前 50 位使用者。系統管理員帳號不可在此變更。</p>
+      </section>
+
+      <p id="action-status" class="status-box" role="status" aria-live="polite"></p>
+
+      <section class="admin-card" aria-labelledby="results-title" aria-busy="false" id="results-region">
+        <div class="section-row">
+          <h2 id="results-title">使用者</h2>
+          <p id="result-count" class="result-count"></p>
+        </div>
+        <p id="results-message" class="results-message" role="status" aria-live="polite"></p>
+        <button id="retry-search" class="button button-outline button-small" type="button" hidden>重試</button>
+        <div id="results-wrap" class="table-wrap" tabindex="0" role="region" aria-label="使用者權限表格" hidden>
+          <table class="user-table">
+            <caption class="sr-only">使用者與目前權限</caption>
+            <thead><tr><th scope="col">編號</th><th scope="col">姓名</th><th scope="col">Email</th><th scope="col">校園身分</th><th scope="col">目前權限</th><th scope="col">操作</th></tr></thead>
+            <tbody id="results-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="admin-card" aria-labelledby="log-title">
+        <div class="section-row">
+          <h2 id="log-title">最近的權限異動</h2>
+          <button id="refresh-log" class="button button-outline button-small" type="button">重新整理</button>
+        </div>
+        <p id="log-message" class="results-message" role="status" aria-live="polite"></p>
+        <ol id="log-list" class="log-list"></ol>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog" class="confirm-content">
+      <h2 id="confirm-title">確認變更權限</h2>
+      <p id="confirm-message"></p>
+      <div class="confirm-actions">
+        <button class="button button-outline" value="cancel">取消</button>
+        <button class="button" id="confirm-ok" value="ok">確認</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer><a class="footer-brand" href="index.html">海大活動報名系統</a><p>國立臺灣海洋大學 · 系統管理</p><span>學生專案 · 非官方網站</span></footer>
+</body>
+</html>

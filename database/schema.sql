@@ -73,4 +73,30 @@ CREATE UNIQUE INDEX registrations_one_active
     ON public.registrations (user_id, event_id)
     WHERE status = 'registered';
 
+-- 權限異動紀錄（BFR-05、NFR-08）：保存操作者、變更對象、變更前後角色及時間。
+-- 只新增不修改；角色變更與紀錄在同一條 SQL 陳述式內寫入。
+CREATE TABLE public.role_change_logs (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    operator_id INTEGER NOT NULL,
+    target_user_id INTEGER NOT NULL,
+    old_role VARCHAR(20) NOT NULL,
+    new_role VARCHAR(20) NOT NULL,
+    changed_at TIMESTAMP WITH TIME ZONE NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT role_change_logs_operator_id_fkey
+        FOREIGN KEY (operator_id) REFERENCES public.users (id),
+    CONSTRAINT role_change_logs_target_user_id_fkey
+        FOREIGN KEY (target_user_id) REFERENCES public.users (id),
+    CONSTRAINT role_change_logs_old_role_check
+        CHECK (old_role IN ('user', 'event_manager', 'admin')),
+    CONSTRAINT role_change_logs_new_role_check
+        CHECK (new_role IN ('user', 'event_manager', 'admin')),
+    CONSTRAINT role_change_logs_role_changed
+        CHECK (old_role <> new_role)
+);
+
+CREATE INDEX role_change_logs_changed_at
+    ON public.role_change_logs (changed_at DESC, id DESC);
+
 COMMIT;

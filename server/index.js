@@ -9,7 +9,6 @@ const {
 } = require('./event-service');
 const {
   authenticateToken,
-  requireRole,
   generateToken
 } = require('./auth-middleware');
 const {
@@ -21,7 +20,9 @@ const {
   getManagedEvents
 } = require('./registration-service');
 const {
-  setEventManagerPermission
+  setEventManagerPermission,
+  searchUsers,
+  listRoleChanges
 } = require('./user-role-service');
 
 const app = express();
@@ -32,7 +33,8 @@ app.use(express.json());
 
 // 僅提供明確列出的前端檔案，不公開專案根目錄或 server/.env。
 for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manager.css',
-  'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js']) {
+  'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
+  'admin-users.html', 'admin-users.css', 'admin-users.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
@@ -89,13 +91,18 @@ function createSetEventManagerPermissionHandler(
 ) {
   return async (req, res) => {
     try {
-      const data = await setPermission(req.params.id, req.body?.role);
-      res.json({
-        message: data.role === 'event_manager'
-          ? '已授予活動管理者權限'
-          : '已撤銷活動管理者權限',
-        data
-      });
+      // 操作者取自已通過目前角色查核的管理員，用於權限異動紀錄（NFR-08）
+      const operator = req.currentUser?.id ?? req.user?.id;
+      const data = await setPermission(req.params.id, req.body?.role, undefined, operator);
+      let message = data.role === 'event_manager'
+        ? '已授予活動管理者權限'
+        : '已撤銷活動管理者權限';
+      if (data.previous_role && data.previous_role === data.role) {
+        message = data.role === 'event_manager'
+          ? '該使用者已是活動管理者，權限未變更'
+          : '該使用者已是一般使用者，權限未變更';
+      }
+      res.json({ message, data });
     } catch (error) {
       const status = error.statusCode || 500;
       if (status >= 500) console.error('變更活動管理者權限失敗：', error.message);
@@ -106,12 +113,59 @@ function createSetEventManagerPermissionHandler(
   };
 }
 
-// 1.3 授予或撤銷活動管理者權限 (US-06，僅系統管理員)
+// 系統管理功能：以資料庫目前角色確認為 admin，不信任可能已過期的 JWT role（NFR-04）
+async function requireCurrentAdmin(req, res, next) {
+  try {
+    const currentUser = await getCurrentUser(req.user);
+    if (currentUser.role !== 'admin') {
+      return res.status(403).json({ error: '權限不足，僅系統管理員可管理使用者權限' });
+    }
+    req.currentUser = currentUser;
+    next();
+  } catch (error) {
+    const status = error.statusCode || 500;
+    if (status >= 500) console.error('查核系統管理員權限失敗：', error.message);
+    res.status(status).json({ error: status >= 500 ? '查核權限失敗' : error.message });
+  }
+}
+
+function adminRoute(handler, failureMessage) {
+  return async (req, res) => {
+    try {
+      res.json(await handler(req));
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error(`${failureMessage}：`, error.message);
+      res.status(status).json({ error: status >= 500 ? failureMessage : error.message });
+    }
+  };
+}
+
+// 1.3 授予或撤銷活動管理者權限 (US-06、UI-07，僅系統管理員)
 app.patch(
   '/api/admin/users/:id/role',
+  privateResponse,
   authenticateToken,
-  requireRole('admin'),
+  requireCurrentAdmin,
   createSetEventManagerPermissionHandler()
+);
+
+// 1.4 使用者帳號查詢 (BFR-05、UI-07，僅系統管理員)
+app.get(
+  '/api/admin/users',
+  privateResponse,
+  authenticateToken,
+  requireCurrentAdmin,
+  adminRoute(req => searchUsers(req.query.search), '查詢使用者失敗')
+);
+
+// 1.5 最近的權限異動紀錄 (NFR-08，僅系統管理員)
+app.get(
+  '/api/admin/role-changes',
+  privateResponse,
+  authenticateToken,
+  requireCurrentAdmin,
+  adminRoute(() => listRoleChanges(), '查詢權限異動紀錄失敗')
 );
 
 // ==========================================
