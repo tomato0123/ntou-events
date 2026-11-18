@@ -13,10 +13,16 @@ const {
   generateToken
 } = require('./auth-middleware');
 const {
+  registerForEvent,
+  cancelMyRegistration,
+  getCurrentUser,
   getMyRegistrations,
   getEventRegistrations,
   getManagedEvents
 } = require('./registration-service');
+const {
+  setEventManagerPermission
+} = require('./user-role-service');
 
 const app = express();
 
@@ -78,6 +84,36 @@ app.post('/api/auth/login', (req, res) => {
   });
 });
 
+function createSetEventManagerPermissionHandler(
+  setPermission = setEventManagerPermission
+) {
+  return async (req, res) => {
+    try {
+      const data = await setPermission(req.params.id, req.body?.role);
+      res.json({
+        message: data.role === 'event_manager'
+          ? '已授予活動管理者權限'
+          : '已撤銷活動管理者權限',
+        data
+      });
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('變更活動管理者權限失敗：', error.message);
+      res.status(status).json({
+        error: status >= 500 ? '變更活動管理者權限失敗' : error.message
+      });
+    }
+  };
+}
+
+// 1.3 授予或撤銷活動管理者權限 (US-06，僅系統管理員)
+app.patch(
+  '/api/admin/users/:id/role',
+  authenticateToken,
+  requireRole('admin'),
+  createSetEventManagerPermissionHandler()
+);
+
 // ==========================================
 // 2. 活動模組 (Events)
 // ==========================================
@@ -118,10 +154,11 @@ app.get('/api/events/:id', async (req, res) => {
 app.post(
   '/api/events',
   authenticateToken,
-  requireRole(['admin', 'event_manager']),
   async (req, res) => {
     try {
-      const newEvent = await createEvent(req.body, req.user);
+      // 權限以資料庫目前角色為準，不信任可能已過期的 JWT role。
+      const currentUser = await getCurrentUser(req.user);
+      const newEvent = await createEvent(req.body, currentUser);
       res.status(201).json({
         message: '活動建立成功',
         data: newEvent
@@ -133,11 +170,10 @@ app.post(
   }
 );
 
-// 2.4 修改活動資訊 (UI-05: 需登入且 role 為 admin 或 event_manager)
+// 2.4 修改活動資訊 (UI-05: 需登入且目前角色為 admin 或 event_manager)
 app.put(
   '/api/events/:id',
   authenticateToken,
-  requireRole(['admin', 'event_manager']),
   async (req, res) => {
     try {
       // 與 US-08 相同的嚴格編號檢查：全為數字且在 PostgreSQL INTEGER 範圍內
@@ -145,7 +181,9 @@ app.put(
       if (!Number.isInteger(eventId) || eventId <= 0 || eventId > 2147483647) {
         return res.status(400).json({ error: '活動編號必須為正整數' });
       }
-      const updated = await updateEvent(eventId, req.body, req.user);
+      // 與 POST 相同：權限以資料庫目前角色為準（US-06 撤權後舊 Token 不可再修改活動）
+      const currentUser = await getCurrentUser(req.user);
+      const updated = await updateEvent(eventId, req.body, currentUser);
       res.json({
         message: '活動更新成功',
         data: updated
@@ -171,6 +209,50 @@ app.get('/api/users/me/registrations', authenticateToken, async (req, res) => {
     res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
+
+function createRegisterForEventHandler(register = registerForEvent) {
+  return async (req, res) => {
+    try {
+      const data = await register(req.user.id, req.params.id);
+      res.status(201).json({ message: '報名成功', data });
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('活動報名失敗：', error.message);
+      res.status(status).json({
+        error: status >= 500 ? '活動報名失敗' : error.message
+      });
+    }
+  };
+}
+
+function createCancelRegistrationHandler(cancel = cancelMyRegistration) {
+  return async (req, res) => {
+    try {
+      const data = await cancel(req.user.id, req.params.id);
+      res.json({ message: '取消報名成功', data });
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('取消報名失敗：', error.message);
+      res.status(status).json({
+        error: status >= 500 ? '取消報名失敗' : error.message
+      });
+    }
+  };
+}
+
+// 3.3 登入者報名活動 (US-03)
+app.post(
+  '/api/events/:id/register',
+  authenticateToken,
+  createRegisterForEventHandler()
+);
+
+// 3.4 登入者取消本人的有效報名 (US-04)
+app.delete(
+  '/api/users/me/registrations/:id',
+  authenticateToken,
+  createCancelRegistrationHandler()
+);
 
 // 3.3 管理者查看特定活動的正式與取消名單 (US-08)
 function privateResponse(req, res, next) {
@@ -224,3 +306,7 @@ if (require.main === module) {
 }
 
 module.exports = app;
+module.exports.createRegisterForEventHandler = createRegisterForEventHandler;
+module.exports.createCancelRegistrationHandler = createCancelRegistrationHandler;
+module.exports.createSetEventManagerPermissionHandler =
+  createSetEventManagerPermissionHandler;
