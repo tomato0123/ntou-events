@@ -1,0 +1,200 @@
+/* ==========================================
+   UI-03 帳號：頁首帳號區與登入／註冊／驗證頁
+   沿用 styles.css 的色彩變數與按鈕樣式
+   ========================================== */
+
+/* ---------- 頁首帳號區（各頁共用） ---------- */
+.account-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.account-nav-link {
+  color: var(--navy);
+  font-weight: 600;
+  padding: 6px 4px;
+}
+
+.account-nav-name {
+  font-weight: 600;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-nav-badge {
+  padding: 2px 10px;
+  border-radius: 20px;
+  background: #fff4e0;
+  border: 1px solid #f0c98a;
+  color: #8a5a00;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 各頁帳號區已提供登出，隱藏 UI-06 頁首原有的登出按鈕避免重複 */
+.site-header #sign-out {
+  display: none !important;
+}
+
+/* ---------- 登入／註冊／驗證頁 ---------- */
+.account-main {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 48px 20px 72px;
+}
+
+.account-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 32px;
+}
+
+.account-card h1 {
+  margin: 4px 0 8px;
+  font-size: 28px;
+}
+
+.account-lead {
+  margin: 0 0 24px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.account-form {
+  display: grid;
+  gap: 16px;
+}
+
+.account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.account-field label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.account-field .required {
+  color: #b3261e;
+}
+
+.account-field input,
+.account-field select {
+  width: 100%;
+  font: inherit;
+  font-size: 15px;
+  color: var(--navy);
+  background: #fff;
+  border: 1px solid #cad5d3;
+  border-radius: 7px;
+  padding: 10px 12px;
+}
+
+.account-field input:focus-visible,
+.account-field select:focus-visible {
+  outline: 3px solid #bd861e;
+  outline-offset: 2px;
+}
+
+.account-field [aria-invalid="true"] {
+  border-color: #b3261e;
+  background: #fff8f7;
+}
+
+.account-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.account-error {
+  margin: 0;
+  color: #b3261e;
+  font-size: 13px;
+}
+
+.account-error:empty {
+  display: none;
+}
+
+.account-form .button {
+  width: 100%;
+}
+
+.account-form .button:disabled {
+  opacity: .6;
+  cursor: progress;
+}
+
+.account-status {
+  margin: 20px 0 0;
+  font-size: 14px;
+  border-radius: 7px;
+  line-height: 1.7;
+}
+
+.account-status:empty {
+  display: none;
+}
+
+.account-status[data-type] {
+  padding: 12px 14px;
+}
+
+.account-status[data-type="success"] {
+  background: #edf3ef;
+  color: #1d5e52;
+}
+
+.account-status[data-type="error"] {
+  background: #fdeceb;
+  color: #8c1d18;
+}
+
+.account-status[data-type="loading"],
+.account-status[data-type="info"] {
+  background: #f1f4f5;
+  color: var(--muted);
+}
+
+.account-links {
+  margin: 22px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.account-links a {
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.account-section + .account-section {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.account-section h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+@media (max-width: 600px) {
+  .account-main {
+    padding: 28px 16px 56px;
+  }
+  .account-card {
+    padding: 24px 18px;
+  }
+}

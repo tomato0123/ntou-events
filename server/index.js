@@ -8,15 +8,29 @@ const {
   getEventById
 } = require('./event-service');
 const {
-  authenticateToken,
-  requireRole,
-  generateToken
+  authenticateToken
 } = require('./auth-middleware');
 const {
+  registerForEvent,
+  cancelMyRegistration,
+  getCurrentUser,
   getMyRegistrations,
   getEventRegistrations,
   getManagedEvents
 } = require('./registration-service');
+const {
+  setEventManagerPermission,
+  searchUsers,
+  listRoleChanges
+} = require('./user-role-service');
+const {
+  register: registerAccount,
+  login: loginAccount,
+  verifyEmail,
+  resendVerification,
+  getMe,
+  updateMe
+} = require('./auth-service');
 
 const app = express();
 
@@ -26,7 +40,9 @@ app.use(express.json());
 
 // 僅提供明確列出的前端檔案，不公開專案根目錄或 server/.env。
 for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manager.css',
-  'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js']) {
+  'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
+  'admin-users.html', 'admin-users.css', 'admin-users.js',
+  'login.html', 'register.html', 'verify-email.html', 'account.css', 'account.js', 'account-nav.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
@@ -45,38 +61,136 @@ app.get('/api/health', (req, res) => {
 // 1. 身分驗證 (Auth)
 // ==========================================
 
-// 1.2 使用者登入 (提供快速產生測試 Token，包含 role 身分)
-app.post('/api/auth/login', (req, res) => {
-  const { email, password } = req.body || {};
+// US-02 帳號路由：統一錯誤格式，5xx 不暴露內部訊息
+function authRoute(handler, successStatus, failureMessage) {
+  return async (req, res) => {
+    try {
+      const body = await handler(req);
+      res.set('Cache-Control', 'no-store').status(successStatus).json(body);
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500 && !error.statusCode) console.error(`${failureMessage}：`, error.message);
+      if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
+      res.set('Cache-Control', 'no-store').status(status).json({
+        error: status >= 500 && !error.statusCode ? failureMessage : error.message
+      });
+    }
+  };
+}
 
-  if (!email || !password) {
-    return res.status(400).json({ error: '請輸入電子信箱與密碼' });
+// 1.1 使用者註冊（role 固定為 user；須使用校園 Email；寄送驗證信）
+app.post('/api/auth/register', authRoute(async req => {
+  const result = await registerAccount(req.body || {});
+  return {
+    message: result.verification_email.status === 'sent'
+      ? '註冊成功，請至校園信箱點選驗證連結'
+      : '註冊成功，但驗證信寄送失敗，請稍後重新寄送驗證信',
+    data: result.user,
+    verification_email: result.verification_email
+  };
+}, 201, '註冊失敗'));
+
+// 1.2 使用者登入（查詢 users 並驗證 scrypt 密碼雜湊）
+app.post('/api/auth/login', authRoute(async req => {
+  const result = await loginAccount(req.body || {});
+  return { message: '登入成功', token: result.token, user: result.user };
+}, 200, '登入失敗'));
+
+// 校園 Email 驗證與重寄驗證信（US-02）
+app.post('/api/auth/verify-email', authRoute(req => verifyEmail(req.body?.token), 200, '驗證失敗'));
+app.post('/api/auth/resend-verification',
+  authRoute(req => resendVerification(req.body || {}), 202, '重寄驗證信失敗'));
+
+// 1.3 取得當前登入者個人資料（不回傳 password_hash）
+app.get('/api/users/me', authenticateToken, authRoute(req => getMe(req.user), 200, '取得個人資料失敗'));
+
+// 1.4 更新當前登入者個人資料（不可變更 id、role、email）
+app.patch('/api/users/me', authenticateToken, authRoute(async req => ({
+  message: '個人資料更新成功',
+  data: await updateMe(req.user, req.body)
+}), 200, '更新個人資料失敗'));
+
+function createSetEventManagerPermissionHandler(
+  setPermission = setEventManagerPermission
+) {
+  return async (req, res) => {
+    try {
+      // 操作者取自已通過目前角色查核的管理員，用於權限異動紀錄（NFR-08）
+      const operator = req.currentUser?.id ?? req.user?.id;
+      const data = await setPermission(req.params.id, req.body?.role, undefined, operator);
+      let message = data.role === 'event_manager'
+        ? '已授予活動管理者權限'
+        : '已撤銷活動管理者權限';
+      if (data.previous_role && data.previous_role === data.role) {
+        message = data.role === 'event_manager'
+          ? '該使用者已是活動管理者，權限未變更'
+          : '該使用者已是一般使用者，權限未變更';
+      }
+      res.json({ message, data });
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('變更活動管理者權限失敗：', error.message);
+      res.status(status).json({
+        error: status >= 500 ? '變更活動管理者權限失敗' : error.message
+      });
+    }
+  };
+}
+
+// 系統管理功能：以資料庫目前角色確認為 admin，不信任可能已過期的 JWT role（NFR-04）
+async function requireCurrentAdmin(req, res, next) {
+  try {
+    const currentUser = await getCurrentUser(req.user);
+    if (currentUser.role !== 'admin') {
+      return res.status(403).json({ error: '權限不足，僅系統管理員可管理使用者權限' });
+    }
+    req.currentUser = currentUser;
+    next();
+  } catch (error) {
+    const status = error.statusCode || 500;
+    if (status >= 500) console.error('查核系統管理員權限失敗：', error.message);
+    res.status(status).json({ error: status >= 500 ? '查核權限失敗' : error.message });
   }
+}
 
-  // 測試/原型階段模擬帳號權限判斷（依信箱關鍵字分配角色）
-  let role = 'user';
-  let name = '一般學生';
-  let id = 1;
+function adminRoute(handler, failureMessage) {
+  return async (req, res) => {
+    try {
+      res.json(await handler(req));
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error(`${failureMessage}：`, error.message);
+      res.status(status).json({ error: status >= 500 ? failureMessage : error.message });
+    }
+  };
+}
 
-  if (email.includes('admin')) {
-    role = 'admin';
-    name = '系統管理員';
-    id = 99;
-  } else if (email.includes('manager')) {
-    role = 'event_manager';
-    name = '活動管理者';
-    id = 50;
-  }
+// 1.3 授予或撤銷活動管理者權限 (US-06、UI-07，僅系統管理員)
+app.patch(
+  '/api/admin/users/:id/role',
+  privateResponse,
+  authenticateToken,
+  requireCurrentAdmin,
+  createSetEventManagerPermissionHandler()
+);
 
-  const user = { id, name, email, role };
-  const token = generateToken(user);
+// 1.4 使用者帳號查詢 (BFR-05、UI-07，僅系統管理員)
+app.get(
+  '/api/admin/users',
+  privateResponse,
+  authenticateToken,
+  requireCurrentAdmin,
+  adminRoute(req => searchUsers(req.query.search), '查詢使用者失敗')
+);
 
-  res.json({
-    message: '登入成功',
-    token,
-    user
-  });
-});
+// 1.5 最近的權限異動紀錄 (NFR-08，僅系統管理員)
+app.get(
+  '/api/admin/role-changes',
+  privateResponse,
+  authenticateToken,
+  requireCurrentAdmin,
+  adminRoute(() => listRoleChanges(), '查詢權限異動紀錄失敗')
+);
 
 // ==========================================
 // 2. 活動模組 (Events)
@@ -118,10 +232,11 @@ app.get('/api/events/:id', async (req, res) => {
 app.post(
   '/api/events',
   authenticateToken,
-  requireRole(['admin', 'event_manager']),
   async (req, res) => {
     try {
-      const newEvent = await createEvent(req.body, req.user);
+      // 權限以資料庫目前角色為準，不信任可能已過期的 JWT role。
+      const currentUser = await getCurrentUser(req.user);
+      const newEvent = await createEvent(req.body, currentUser);
       res.status(201).json({
         message: '活動建立成功',
         data: newEvent
@@ -133,11 +248,10 @@ app.post(
   }
 );
 
-// 2.4 修改活動資訊 (UI-05: 需登入且 role 為 admin 或 event_manager)
+// 2.4 修改活動資訊 (UI-05: 需登入且目前角色為 admin 或 event_manager)
 app.put(
   '/api/events/:id',
   authenticateToken,
-  requireRole(['admin', 'event_manager']),
   async (req, res) => {
     try {
       // 與 US-08 相同的嚴格編號檢查：全為數字且在 PostgreSQL INTEGER 範圍內
@@ -145,7 +259,9 @@ app.put(
       if (!Number.isInteger(eventId) || eventId <= 0 || eventId > 2147483647) {
         return res.status(400).json({ error: '活動編號必須為正整數' });
       }
-      const updated = await updateEvent(eventId, req.body, req.user);
+      // 與 POST 相同：權限以資料庫目前角色為準（US-06 撤權後舊 Token 不可再修改活動）
+      const currentUser = await getCurrentUser(req.user);
+      const updated = await updateEvent(eventId, req.body, currentUser);
       res.json({
         message: '活動更新成功',
         data: updated
@@ -171,6 +287,50 @@ app.get('/api/users/me/registrations', authenticateToken, async (req, res) => {
     res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
+
+function createRegisterForEventHandler(register = registerForEvent) {
+  return async (req, res) => {
+    try {
+      const data = await register(req.user.id, req.params.id);
+      res.status(201).json({ message: '報名成功', data });
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('活動報名失敗：', error.message);
+      res.status(status).json({
+        error: status >= 500 ? '活動報名失敗' : error.message
+      });
+    }
+  };
+}
+
+function createCancelRegistrationHandler(cancel = cancelMyRegistration) {
+  return async (req, res) => {
+    try {
+      const data = await cancel(req.user.id, req.params.id);
+      res.json({ message: '取消報名成功', data });
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('取消報名失敗：', error.message);
+      res.status(status).json({
+        error: status >= 500 ? '取消報名失敗' : error.message
+      });
+    }
+  };
+}
+
+// 3.3 登入者報名活動 (US-03)
+app.post(
+  '/api/events/:id/register',
+  authenticateToken,
+  createRegisterForEventHandler()
+);
+
+// 3.4 登入者取消本人的有效報名 (US-04)
+app.delete(
+  '/api/users/me/registrations/:id',
+  authenticateToken,
+  createCancelRegistrationHandler()
+);
 
 // 3.3 管理者查看特定活動的正式與取消名單 (US-08)
 function privateResponse(req, res, next) {
@@ -218,9 +378,21 @@ const HOST = process.env.HOST || '127.0.0.1';
 
 // 僅在直接透過 node index.js 啟動時才監聽 port
 if (require.main === module) {
+  // 正式登入啟用後不可使用程式內建的預設密鑰，否則任何人都能偽造 Token
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    console.error('啟動失敗：請在 server/.env 設定至少 32 字元的 JWT_SECRET');
+    process.exit(1);
+  }
+  if (!process.env.ALLOWED_CAMPUS_EMAIL_DOMAINS) {
+    console.warn('注意：尚未設定 ALLOWED_CAMPUS_EMAIL_DOMAINS，註冊功能將暫停（回傳 503）');
+  }
   app.listen(PORT, HOST, () => {
     console.log(`後端已啟動：http://${HOST}:${PORT}`);
   });
 }
 
 module.exports = app;
+module.exports.createRegisterForEventHandler = createRegisterForEventHandler;
+module.exports.createCancelRegistrationHandler = createCancelRegistrationHandler;
+module.exports.createSetEventManagerPermissionHandler =
+  createSetEventManagerPermissionHandler;
