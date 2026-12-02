@@ -99,4 +99,30 @@ CREATE TABLE public.role_change_logs (
 CREATE INDEX role_change_logs_changed_at
     ON public.role_change_logs (changed_at DESC, id DESC);
 
+
+-- US-02 校園 Email 驗證（與 database/add_auth_email_verification.sql 相同，供新資料庫使用）
+-- email_verified_at 為 NULL 表示尚未驗證；Email 以 lower(trim()) 確保不分大小寫唯一。
+-- 驗證碼只保存 SHA-256 摘要，不保存原始連結。
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_normalized_unique ON public.users(lower(trim(email)));
+CREATE TABLE IF NOT EXISTS public.email_verification_tokens (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ user_id INTEGER NOT NULL REFERENCES public.users(id),
+ token_hash CHAR(64) NOT NULL UNIQUE,
+ expires_at TIMESTAMPTZ NOT NULL,
+ used_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS public.email_verification_deliveries (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ user_id INTEGER NOT NULL REFERENCES public.users(id),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS email_deliveries_user_time ON public.email_verification_deliveries(user_id,created_at);
+CREATE TABLE IF NOT EXISTS public.email_verification_sources (
+ source_hash CHAR(64) PRIMARY KEY,
+ window_start TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+ attempts INTEGER NOT NULL DEFAULT 0
+);
+
 COMMIT;

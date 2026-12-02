@@ -93,40 +93,40 @@ async function api(path, options = {}) {
 }
 
 /* ---------- 畫面切換 ---------- */
-function showView() {
-  const auth = readAuth();
-  const isManager = auth && MANAGER_ROLES.includes(auth.user?.role);
+// 目前角色向後端查詢（GET /users/me），不使用 Token 內可能已過期的角色（US-06 撤權／授權立即生效）
+let viewGeneration = 0;
+async function showView() {
+  const generation = ++viewGeneration;
+  let user = null;
+  let failed = false;
+  if (readAuth()) {
+    try {
+      user = await api('/users/me');
+    } catch (error) {
+      if (error.status === 401) saveAuth(null);
+      else failed = true;
+    }
+  }
+  if (generation !== viewGeneration) return;
+
+  const isManager = Boolean(user) && MANAGER_ROLES.includes(user.role);
   loginPanel.hidden = isManager;
   editorPanel.hidden = !isManager;
-  if (auth && !isManager) {
-    setStatus($('#login-status'), 'error', `目前登入的帳號（${auth.user?.name || auth.user?.email}）為${ROLE_LABELS[auth.user?.role] || '一般使用者'}，沒有建立或編輯活動的權限。請改用管理者帳號登入。`);
+  if (!isManager) {
+    setStatus($('#login-status'), user || failed ? 'error' : 'info', failed
+      ? '暫時無法確認登入狀態，請確認後端已啟動後重新整理。'
+      : user
+        ? `目前登入的帳號（${user.name || user.email}）為${ROLE_LABELS[user.role] || '一般使用者'}，沒有建立或編輯活動的權限。請改用管理者帳號登入。`
+        : '尚未登入。');
   }
   if (isManager) {
-    $('#account-info').textContent = `目前登入：${auth.user.name}（${ROLE_LABELS[auth.user.role]}）`;
+    $('#account-info').textContent = `目前登入：${user.name || user.email}（${ROLE_LABELS[user.role]}）`;
     loadEventOptions();
   }
 }
 
-$('#login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const email = $('#login-email').value.trim();
-  const password = $('#login-password').value;
-  const status = $('#login-status');
-  if (!email || !password) {
-    setStatus(status, 'error', '請輸入電子信箱與密碼。');
-    return;
-  }
-  setStatus(status, 'loading', '登入中…');
-  try {
-    const result = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
-    saveAuth({ token: result.token, user: result.user });
-    $('#login-password').value = '';
-    setStatus(status, '', '');
-    showView();
-  } catch (error) {
-    setStatus(status, 'error', error.message);
-  }
-});
+// 在其他頁面登入／登出（或驗證後）時重新判斷
+window.addEventListener('ntou:session-change', () => showView());
 
 $('#logout').addEventListener('click', () => {
   saveAuth(null);

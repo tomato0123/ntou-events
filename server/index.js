@@ -8,8 +8,7 @@ const {
   getEventById
 } = require('./event-service');
 const {
-  authenticateToken,
-  generateToken
+  authenticateToken
 } = require('./auth-middleware');
 const {
   registerForEvent,
@@ -24,6 +23,14 @@ const {
   searchUsers,
   listRoleChanges
 } = require('./user-role-service');
+const {
+  register: registerAccount,
+  login: loginAccount,
+  verifyEmail,
+  resendVerification,
+  getMe,
+  updateMe
+} = require('./auth-service');
 
 const app = express();
 
@@ -34,7 +41,8 @@ app.use(express.json());
 // 僅提供明確列出的前端檔案，不公開專案根目錄或 server/.env。
 for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manager.css',
   'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
-  'admin-users.html', 'admin-users.css', 'admin-users.js']) {
+  'admin-users.html', 'admin-users.css', 'admin-users.js',
+  'login.html', 'register.html', 'verify-email.html', 'account.css', 'account.js', 'account-nav.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
@@ -53,38 +61,54 @@ app.get('/api/health', (req, res) => {
 // 1. 身分驗證 (Auth)
 // ==========================================
 
-// 1.2 使用者登入 (提供快速產生測試 Token，包含 role 身分)
-app.post('/api/auth/login', (req, res) => {
-  const { email, password } = req.body || {};
+// US-02 帳號路由：統一錯誤格式，5xx 不暴露內部訊息
+function authRoute(handler, successStatus, failureMessage) {
+  return async (req, res) => {
+    try {
+      const body = await handler(req);
+      res.set('Cache-Control', 'no-store').status(successStatus).json(body);
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500 && !error.statusCode) console.error(`${failureMessage}：`, error.message);
+      if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
+      res.set('Cache-Control', 'no-store').status(status).json({
+        error: status >= 500 && !error.statusCode ? failureMessage : error.message
+      });
+    }
+  };
+}
 
-  if (!email || !password) {
-    return res.status(400).json({ error: '請輸入電子信箱與密碼' });
-  }
+// 1.1 使用者註冊（role 固定為 user；須使用校園 Email；寄送驗證信）
+app.post('/api/auth/register', authRoute(async req => {
+  const result = await registerAccount(req.body || {});
+  return {
+    message: result.verification_email.status === 'sent'
+      ? '註冊成功，請至校園信箱點選驗證連結'
+      : '註冊成功，但驗證信寄送失敗，請稍後重新寄送驗證信',
+    data: result.user,
+    verification_email: result.verification_email
+  };
+}, 201, '註冊失敗'));
 
-  // 測試/原型階段模擬帳號權限判斷（依信箱關鍵字分配角色）
-  let role = 'user';
-  let name = '一般學生';
-  let id = 1;
+// 1.2 使用者登入（查詢 users 並驗證 scrypt 密碼雜湊）
+app.post('/api/auth/login', authRoute(async req => {
+  const result = await loginAccount(req.body || {});
+  return { message: '登入成功', token: result.token, user: result.user };
+}, 200, '登入失敗'));
 
-  if (email.includes('admin')) {
-    role = 'admin';
-    name = '系統管理員';
-    id = 99;
-  } else if (email.includes('manager')) {
-    role = 'event_manager';
-    name = '活動管理者';
-    id = 50;
-  }
+// 校園 Email 驗證與重寄驗證信（US-02）
+app.post('/api/auth/verify-email', authRoute(req => verifyEmail(req.body?.token), 200, '驗證失敗'));
+app.post('/api/auth/resend-verification',
+  authRoute(req => resendVerification(req.body || {}), 202, '重寄驗證信失敗'));
 
-  const user = { id, name, email, role };
-  const token = generateToken(user);
+// 1.3 取得當前登入者個人資料（不回傳 password_hash）
+app.get('/api/users/me', authenticateToken, authRoute(req => getMe(req.user), 200, '取得個人資料失敗'));
 
-  res.json({
-    message: '登入成功',
-    token,
-    user
-  });
-});
+// 1.4 更新當前登入者個人資料（不可變更 id、role、email）
+app.patch('/api/users/me', authenticateToken, authRoute(async req => ({
+  message: '個人資料更新成功',
+  data: await updateMe(req.user, req.body)
+}), 200, '更新個人資料失敗'));
 
 function createSetEventManagerPermissionHandler(
   setPermission = setEventManagerPermission
@@ -354,6 +378,14 @@ const HOST = process.env.HOST || '127.0.0.1';
 
 // 僅在直接透過 node index.js 啟動時才監聽 port
 if (require.main === module) {
+  // 正式登入啟用後不可使用程式內建的預設密鑰，否則任何人都能偽造 Token
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    console.error('啟動失敗：請在 server/.env 設定至少 32 字元的 JWT_SECRET');
+    process.exit(1);
+  }
+  if (!process.env.ALLOWED_CAMPUS_EMAIL_DOMAINS) {
+    console.warn('注意：尚未設定 ALLOWED_CAMPUS_EMAIL_DOMAINS，註冊功能將暫停（回傳 503）');
+  }
   app.listen(PORT, HOST, () => {
     console.log(`後端已啟動：http://${HOST}:${PORT}`);
   });

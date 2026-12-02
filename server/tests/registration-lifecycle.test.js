@@ -51,6 +51,7 @@ function transactionDatabase(responses) {
 test('US-03：登入者可報名存在的活動', async () => {
   const registeredAt = new Date('2026-11-16T08:00:00Z');
   const fixture = transactionDatabase([
+    { rowCount: 1, rows: [{ email_verified_at: new Date('2026-11-01T00:00:00Z') }] }, // US-02：已驗證
     { rowCount: 1, rows: [{ id: 101 }] },
     {
       rowCount: 1,
@@ -70,14 +71,16 @@ test('US-03：登入者可報名存在的活動', async () => {
   assert.equal(result.user_id, 7);
   assert.equal(result.event_id, 101);
   assert.equal(fixture.calls[0].text, 'BEGIN');
-  assert.match(fixture.calls[2].text, /INSERT INTO registrations/);
-  assert.equal(fixture.calls[3].text, 'COMMIT');
+  assert.match(fixture.calls[1].text, /email_verified_at.*FOR SHARE/);
+  assert.match(fixture.calls[3].text, /INSERT INTO registrations/);
+  assert.equal(fixture.calls[4].text, 'COMMIT');
   assert.equal(fixture.calls.at(-1).text, 'RELEASE');
 });
 
 test('US-03：重複有效報名回傳 409 並回滾', async () => {
   const duplicate = Object.assign(new Error('duplicate key'), { code: '23505' });
   const fixture = transactionDatabase([
+    { rowCount: 1, rows: [{ email_verified_at: new Date('2026-11-01T00:00:00Z') }] }, // US-02：已驗證
     { rowCount: 1, rows: [{ id: 101 }] },
     duplicate
   ]);
@@ -87,6 +90,19 @@ test('US-03：重複有效報名回傳 409 並回滾', async () => {
     error => error.statusCode === 409 &&
       error.message === '您已報名過此活動，請勿重複報名'
   );
+  assert.equal(fixture.calls.at(-2).text, 'ROLLBACK');
+});
+
+test('US-02／US-03：未完成 Email 驗證不可報名，且不新增紀錄', async () => {
+  const fixture = transactionDatabase([
+    { rowCount: 1, rows: [{ email_verified_at: null }] }
+  ]);
+
+  await assert.rejects(
+    registerForEvent(7, 101, fixture.database),
+    error => error.statusCode === 403 && error.message.includes('Email 驗證')
+  );
+  assert.ok(!fixture.calls.some(call => /INSERT INTO registrations/.test(call.text)), '不得寫入報名');
   assert.equal(fixture.calls.at(-2).text, 'ROLLBACK');
 });
 

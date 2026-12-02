@@ -87,21 +87,46 @@ function handleAuthError(error) {
 }
 
 /* ---------- 畫面切換 ---------- */
-function showView(loginMessage = '') {
-  const session = currentSession();
-  const isAdmin = session?.user.role === 'admin' && !loginMessage;
+// 目前角色向後端查詢（GET /users/me），不使用 Token 內可能已過期的角色；
+// 例如剛被授予系統管理員的帳號，不需重新登入即可使用本頁。
+let viewGeneration = 0;
+async function fetchCurrentUser() {
+  if (!currentSession()) return null;
+  try {
+    return await api('/users/me');
+  } catch (error) {
+    if (error.status === 401) {
+      window.NtouSession?.clear();
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function showView(loginMessage = '') {
+  const generation = ++viewGeneration;
+  let user = null;
+  let failed = false;
+  if (!loginMessage) {
+    try { user = await fetchCurrentUser(); } catch { failed = true; }
+  }
+  if (generation !== viewGeneration) return;
+
+  const isAdmin = user?.role === 'admin';
   loginPanel.hidden = isAdmin;
   adminPanel.hidden = !isAdmin;
 
   if (!isAdmin) {
-    const message = loginMessage || (session
-      ? `目前登入的帳號（${session.user.name || session.user.email}）為${ROLE_LABELS[session.user.role] || '一般使用者'}，僅系統管理員可使用此頁面。`
-      : '尚未登入。');
-    setStatus($('#login-status'), session || loginMessage ? 'error' : 'info', message);
+    const message = loginMessage || (failed
+      ? '暫時無法確認登入狀態，請確認後端已啟動後重新整理。'
+      : user
+        ? `目前登入的帳號（${user.name || user.email}）為${ROLE_LABELS[user.role] || '一般使用者'}，僅系統管理員可使用此頁面。`
+        : '尚未登入。');
+    setStatus($('#login-status'), user || loginMessage || failed ? 'error' : 'info', message);
     return;
   }
 
-  $('#account-info').textContent = `目前登入：${session.user.name || session.user.email}（系統管理員）`;
+  $('#account-info').textContent = `目前登入：${user.name || user.email}（系統管理員）`;
   searchUsers(searchInput.value.trim());
   loadRoleChanges();
 }

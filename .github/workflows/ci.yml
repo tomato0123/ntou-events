@@ -52,6 +52,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f database/schema.sql
           # UI-07 權限異動紀錄遷移須可在已有資料表的資料庫重複執行
           psql -v ON_ERROR_STOP=1 -f database/add_role_change_logs.sql
+          # US-02 帳號驗證遷移須可在已有資料表的資料庫重複執行
+          psql -v ON_ERROR_STOP=1 -f database/add_auth_email_verification.sql
           psql -v ON_ERROR_STOP=1 -c "DROP INDEX public.registrations_one_active"
           psql -v ON_ERROR_STOP=1 -f database/add_registrations_one_active.sql
           INDEX_EXISTS=$(psql -tAc "SELECT to_regclass('public.registrations_one_active') IS NOT NULL")

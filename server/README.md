@@ -144,6 +144,16 @@ Content-Type: application/json
 - 系統管理員帳號本身不可透過此 API 降權。
 - 每次實際變更都寫入 `role_change_logs`（操作者、對象、前後角色、時間），與角色更新在同一條 SQL 內完成；角色未改變時不新增紀錄。
 
+## US-02／UI-03：註冊、登入與校園 Email 驗證
+
+原型登入（依 Email 關鍵字給角色）已移除，改為正式帳號：`POST /api/auth/register`、`/login`、`/verify-email`、`/resend-verification`，以及 `GET／PATCH /api/users/me`。
+頁面為 `login.html`、`register.html`、`verify-email.html`。未完成 Email 驗證不可報名活動。
+
+- `server/.env` 須設定 `JWT_SECRET`（未設定拒絕啟動）與 `ALLOWED_CAMPUS_EMAIL_DOMAINS`，其餘見 `.env.example`。
+- 目前不寄真實信件：驗證連結印在後端主控台（`MAIL_TRANSPORT=console`）。
+- 既有資料庫先備份，再執行 `database/add_auth_email_verification.sql`。
+- 第一位系統管理員需在資料庫手動設定。完整說明見 [帳號功能文件](../docs/auth-login.md)。
+
 ## UI-07：使用者權限管理
 
 頁面 `admin-users.html`，另新增 `GET /api/admin/users`（帳號查詢）與 `GET /api/admin/role-changes`（最近異動紀錄），皆僅限系統管理員。

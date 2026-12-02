@@ -119,6 +119,14 @@ async function registerForEvent(userId, eventId, customPool = null) {
   const isMockMode = process.env.USE_MOCK_DB === 'true' || activePool.isMock;
 
   if (isMockMode) {
+    // US-02／BFR-03：須完成校園 Email 驗證才能報名
+    const member = mockUsers.find(user => user.id === safeUserId);
+    if (!member) {
+      throw Object.assign(new Error('登入帳號不存在或已失效'), { statusCode: 401 });
+    }
+    if (!member.email_verified_at) {
+      throw Object.assign(new Error('請先完成校園 Email 驗證才能報名活動'), { statusCode: 403 });
+    }
     if (!mockEvents.some(event => event.id === safeEventId)) {
       const error = new Error('找不到該活動');
       error.statusCode = 404;
@@ -147,6 +155,17 @@ async function registerForEvent(userId, eventId, customPool = null) {
   const client = await activePool.connect();
   try {
     await client.query('BEGIN');
+    // US-02／BFR-03：在同一交易內鎖定並確認帳號已完成校園 Email 驗證；未驗證不建立紀錄
+    const member = (await client.query(
+      'SELECT email_verified_at FROM users WHERE id = $1 FOR SHARE',
+      [safeUserId]
+    )).rows[0];
+    if (!member) {
+      throw Object.assign(new Error('登入帳號不存在或已失效'), { statusCode: 401 });
+    }
+    if (!member.email_verified_at) {
+      throw Object.assign(new Error('請先完成校園 Email 驗證才能報名活動'), { statusCode: 403 });
+    }
     const eventResult = await client.query(
       'SELECT id FROM events WHERE id = $1',
       [safeEventId]

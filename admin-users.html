@@ -7,8 +7,10 @@
   <title>使用者權限管理｜海大活動報名系統</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="admin-users.css">
+  <link rel="stylesheet" href="account.css">
   <script src="api-config.js" defer></script>
   <script src="auth-session.js" defer></script>
+  <script src="account-nav.js" defer></script>
   <script src="admin-users.js" defer></script>
 </head>
 <body>
@@ -17,6 +19,7 @@
     <div class="header-inner">
       <a class="brand" href="index.html" aria-label="海大活動報名系統首頁"><span class="brand-mark" aria-hidden="true">海</span><span>海大活動報名系統<small>NTOU CAMPUS EVENTS</small></span></a>
       <nav aria-label="主要導覽"><a href="index.html">活動探索</a><a href="manager.html">活動管理</a><a class="nav-active" href="admin-users.html" aria-current="page">權限管理</a></nav>
+      <div class="account-nav" data-account-nav></div>
     </div>
   </header>
 
@@ -31,7 +34,7 @@
     <section id="login-panel" class="admin-card" aria-labelledby="login-title" hidden>
       <h2 id="login-title">需要系統管理員登入</h2>
       <p id="login-status" class="status-box" role="status" aria-live="polite"></p>
-      <p class="hint">請先以系統管理員帳號登入後再開啟本頁。</p>
+      <p class="hint">請先以系統管理員帳號<a href="login.html?return=admin-users.html">登入</a>後再開啟本頁。</p>
     </section>
 
     <div id="admin-panel" hidden>

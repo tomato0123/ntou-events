@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="完成校園 Email 驗證或重新寄送驗證信。">
+  <meta name="referrer" content="no-referrer">
+  <title>Email 驗證｜海大活動報名系統</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="account.css">
+  <script src="api-config.js" defer></script>
+  <script src="auth-session.js" defer></script>
+  <script src="account.js" defer></script>
+</head>
+<body data-account-page="verify">
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html" aria-label="海大活動報名系統首頁"><span class="brand-mark" aria-hidden="true">海</span><span>海大活動報名系統<small>NTOU CAMPUS EVENTS</small></span></a>
+      <nav aria-label="主要導覽"><a href="index.html">活動探索</a></nav>
+    </div>
+  </header>
+
+  <main id="main" class="account-main">
+    <div class="account-card">
+      <!-- 從信件連結進入時顯示：按下確認才送出，避免信箱預覽自動使用連結 -->
+      <section id="verify-section" class="account-section" aria-labelledby="verify-title" hidden>
+        <p class="eyebrow">VERIFY EMAIL</p>
+        <h1 id="verify-title">確認校園 Email</h1>
+        <p class="account-lead">按下按鈕完成驗證。完成後即可報名活動。</p>
+        <div class="account-form">
+          <button id="verify-button" class="button" type="button">確認驗證</button>
+        </div>
+        <p id="verify-status" class="account-status" role="status" aria-live="polite"></p>
+        <p class="account-links" id="verify-next" hidden><a href="login.html">前往登入</a><a href="index.html">回到活動探索</a></p>
+      </section>
+
+      <section id="resend-section" class="account-section" aria-labelledby="resend-title">
+        <p class="eyebrow">RESEND</p>
+        <h2 id="resend-title">重新寄送驗證信</h2>
+        <p class="account-lead">沒收到信或連結已過期？輸入註冊時的校園 Email，系統會寄出新的驗證信，舊連結將失效。</p>
+        <form id="resend-form" class="account-form" novalidate>
+          <div class="account-field">
+            <label for="resend-email">校園 Email <span class="required" aria-hidden="true">*</span></label>
+            <input id="resend-email" name="email" type="email" autocomplete="email" required aria-describedby="resend-email-error">
+            <p id="resend-email-error" class="account-error"></p>
+          </div>
+          <button class="button" type="submit">重新寄送</button>
+        </form>
+        <p id="resend-status" class="account-status" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+  </main>
+
+  <footer><a class="footer-brand" href="index.html">海大活動報名系統</a><p>國立臺灣海洋大學 · 校園活動探索</p><span>學生專案 · 非官方網站</span></footer>
+</body>
+</html>
