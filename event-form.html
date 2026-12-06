@@ -100,6 +100,13 @@
         </fieldset>
         <p class="field-note field-wide">時間順序須為：報名開始 &lt; 報名截止 ≤ 活動開始 &lt; 活動結束。</p>
 
+        <div class="field field-wide">
+          <label for="capacity">名額上限</label>
+          <input id="capacity" name="capacity" type="number" min="1" max="100000" step="1" inputmode="numeric" placeholder="不限名額" aria-describedby="capacity-note capacity-error">
+          <p id="capacity-note" class="field-note">留空表示不限名額。額滿後的報名者會依序進入候補名單，正式報名者取消時由第一順位自動遞補並通知。</p>
+          <p id="capacity-error" class="field-error"></p>
+        </div>
+
         <div class="field field-wide check-field">
           <input id="is_published" name="is_published" type="checkbox">
           <label for="is_published">公開發布（勾選後訪客即可搜尋與查看；未勾選則存為未公開）</label>

@@ -52,7 +52,8 @@ test('US-03：登入者可報名存在的活動', async () => {
   const registeredAt = new Date('2026-11-16T08:00:00Z');
   const fixture = transactionDatabase([
     { rowCount: 1, rows: [{ email_verified_at: new Date('2026-11-01T00:00:00Z') }] }, // US-02：已驗證
-    { rowCount: 1, rows: [{ id: 101 }] },
+    { rowCount: 1, rows: [{ id: 101, capacity: null }] }, // US-11：不限名額
+    { rowCount: 1, rows: [{ registered_count: 0, mine: null }] },
     {
       rowCount: 1,
       rows: [{
@@ -72,8 +73,10 @@ test('US-03：登入者可報名存在的活動', async () => {
   assert.equal(result.event_id, 101);
   assert.equal(fixture.calls[0].text, 'BEGIN');
   assert.match(fixture.calls[1].text, /email_verified_at.*FOR SHARE/);
-  assert.match(fixture.calls[3].text, /INSERT INTO registrations/);
-  assert.equal(fixture.calls[4].text, 'COMMIT');
+  assert.match(fixture.calls[2].text, /FROM events WHERE id = \$1 FOR UPDATE/);
+  assert.match(fixture.calls[4].text, /INSERT INTO registrations/);
+  assert.equal(fixture.calls[4].values[2], 'registered');
+  assert.equal(fixture.calls[5].text, 'COMMIT');
   assert.equal(fixture.calls.at(-1).text, 'RELEASE');
 });
 
@@ -81,7 +84,8 @@ test('US-03：重複有效報名回傳 409 並回滾', async () => {
   const duplicate = Object.assign(new Error('duplicate key'), { code: '23505' });
   const fixture = transactionDatabase([
     { rowCount: 1, rows: [{ email_verified_at: new Date('2026-11-01T00:00:00Z') }] }, // US-02：已驗證
-    { rowCount: 1, rows: [{ id: 101 }] },
+    { rowCount: 1, rows: [{ id: 101, capacity: null }] },
+    { rowCount: 1, rows: [{ registered_count: 0, mine: null }] },
     duplicate
   ]);
 
@@ -107,40 +111,39 @@ test('US-02／US-03：未完成 Email 驗證不可報名，且不新增紀錄', 
 });
 
 test('US-04：只取消登入者本人的有效報名', async () => {
-  const calls = [];
-  const database = {
-    async query(text, values) {
-      calls.push({ text, values });
-      return {
-        rowCount: 1,
-        rows: [{
-          id: 501,
-          user_id: 7,
-          event_id: 101,
-          status: 'cancelled',
-          registered_at: new Date('2026-11-16T08:00:00Z')
-        }]
-      };
+  const fixture = transactionDatabase([
+    { rowCount: 1, rows: [{ event_id: 101 }] },
+    { rowCount: 1, rows: [{ id: 101 }] },
+    { rowCount: 1, rows: [{ status: 'waitlisted' }] }, // 取消候補不觸發遞補
+    {
+      rowCount: 1,
+      rows: [{
+        id: 501,
+        user_id: 7,
+        event_id: 101,
+        status: 'cancelled',
+        registered_at: new Date('2026-11-16T08:00:00Z')
+      }]
     }
-  };
+  ]);
 
-  const result = await cancelMyRegistration(7, 501, database);
+  const result = await cancelMyRegistration(7, 501, fixture.database);
 
   assert.equal(result.status, 'cancelled');
-  assert.deepEqual(calls[0].values, [501, 7]);
-  assert.match(calls[0].text, /user_id = \$2/);
-  assert.match(calls[0].text, /status = 'registered'/);
+  assert.equal(result.previous_status, 'waitlisted');
+  const update = fixture.calls.find(call => /UPDATE registrations/.test(call.text));
+  assert.deepEqual(update.values, [501, 7]);
+  assert.match(update.text, /user_id = \$2/);
+  assert.match(update.text, /status IN \('registered', 'waitlisted'\)/);
+  assert.ok(!fixture.calls.some(call => /promoted_at = clock_timestamp/.test(call.text)), '取消候補不遞補');
+  assert.equal(fixture.calls.at(-2).text, 'COMMIT');
 });
 
 test('US-04：別人、已取消或不存在的報名均不可取消', async () => {
-  const database = {
-    async query() {
-      return { rowCount: 0, rows: [] };
-    }
-  };
+  const fixture = transactionDatabase([{ rowCount: 0, rows: [] }]);
 
   await assert.rejects(
-    cancelMyRegistration(7, 999, database),
+    cancelMyRegistration(7, 999, fixture.database),
     error => error.statusCode === 404 &&
       error.message === '找不到可取消的本人有效報名'
   );

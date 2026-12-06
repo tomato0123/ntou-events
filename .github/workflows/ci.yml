@@ -58,6 +58,10 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f database/add_registrations_one_active.sql
           INDEX_EXISTS=$(psql -tAc "SELECT to_regclass('public.registrations_one_active') IS NOT NULL")
           test "$INDEX_EXISTS" = "t"
+          # US-11 名額與候補遷移須可重複執行，且唯一索引涵蓋 registered 與 waitlisted
+          psql -v ON_ERROR_STOP=1 -f database/add_capacity_waitlist.sql
+          psql -v ON_ERROR_STOP=1 -f database/add_capacity_waitlist.sql
+          psql -tAc "SELECT indexdef FROM pg_indexes WHERE indexname = 'registrations_one_active'" | grep -q waitlisted
           psql -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO users (name, email) VALUES ('CI User', 'ci-user@example.com');
           INSERT INTO events (title, description, location, manager_id, starts_at, ends_at,
@@ -68,5 +72,9 @@ jobs:
           SQL
           if psql -v ON_ERROR_STOP=1 -c "INSERT INTO registrations (user_id, event_id, status) VALUES (1, 1, 'registered')"; then
             echo "Migration failed to prevent duplicate active registrations"
+            exit 1
+          fi
+          if psql -v ON_ERROR_STOP=1 -c "INSERT INTO registrations (user_id, event_id, status) VALUES (1, 1, 'waitlisted')"; then
+            echo "Migration failed to prevent a waitlist entry next to an active registration"
             exit 1
           fi

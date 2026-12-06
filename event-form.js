@@ -7,6 +7,7 @@ const API_BASE = window.NtouConfig?.apiBase || 'http://127.0.0.1:8000/api';
 const MANAGER_ROLES = ['admin', 'event_manager'];
 const ROLE_LABELS = { admin: '系統管理員', event_manager: '活動管理者', user: '一般使用者' };
 const TIME_FIELDS = ['registration_opens_at', 'registration_closes_at', 'starts_at', 'ends_at'];
+const MAX_CAPACITY = 100000; // 與後端 event-service.js 相同
 const TEXT_FIELDS = [
   { name: 'title', label: '活動名稱', max: 100 },
   { name: 'description', label: '活動說明' },
@@ -184,6 +185,8 @@ function fillForm(item) {
   for (const { name } of TEXT_FIELDS) form.elements[name].value = item[name] || '';
   for (const name of TIME_FIELDS) form.elements[name].value = isoToLocalInput(item[name]);
   form.elements.is_published.checked = item.is_published === true;
+  // US-11：null 表示不限名額
+  form.elements.capacity.value = item.capacity == null ? '' : String(item.capacity);
 }
 
 function setEditing(id) {
@@ -242,6 +245,13 @@ function validate() {
   if (closes && starts && closes > starts) add('registration_closes_at', '報名截止時間不可晚於活動開始時間。');
   if (starts && ends && ends <= starts) add('ends_at', '活動結束時間必須晚於活動開始時間。');
 
+  // US-11 名額上限：留空＝不限；否則為 1–100000 的整數
+  const capacityInput = form.elements.capacity;
+  const capacity = capacityInput.value.trim();
+  if (capacityInput.validity.badInput || (capacity && (!/^\d+$/.test(capacity) || Number(capacity) < 1 || Number(capacity) > MAX_CAPACITY))) {
+    add('capacity', `名額上限須為 1 到 ${MAX_CAPACITY} 的整數；不限名額請留空。`);
+  }
+
   errors.forEach(({ name, message }) => setError(name, message));
   return errors;
 }
@@ -251,6 +261,8 @@ function collectPayload() {
   for (const { name } of TEXT_FIELDS) payload[name] = form.elements[name].value.trim();
   for (const name of TIME_FIELDS) payload[name] = localInputToIso(form.elements[name].value);
   payload.is_published = form.elements.is_published.checked;
+  const capacity = form.elements.capacity.value.trim();
+  payload.capacity = capacity === '' ? null : Number(capacity);
   return payload;
 }
 
@@ -277,7 +289,7 @@ form.addEventListener('submit', async event => {
     fillForm(saved);
     setEditing(saved.id);
     await refreshOptions();
-    setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}。`);
+    setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}，名額${saved.capacity == null ? '不限' : ` ${saved.capacity} 人`}。`);
   } catch (error) {
     if (error.status === 401) {
       saveAuth(null);
