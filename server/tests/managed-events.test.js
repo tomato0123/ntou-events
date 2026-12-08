@@ -45,6 +45,7 @@ test('管理活動：撤權／刪除帳號不得查詢活動，資料庫失敗�
 
 test('管理活動 HTTP：角色、本人／他人／NULL 活動、撤權、快取及靜態檔案隔離', async t => {
   process.env.USE_MOCK_DB = 'true';
+  process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
   mockUsers.push({ id: 10, role: 'event_manager' }, { id: 20, role: 'event_manager' },
     { id: 30, role: 'admin' }, { id: 40, role: 'user' }, { id: 50, role: 'event_manager' });
   const baseEvent = { title: '測試', location: '測試室', starts_at: '2030-01-01T00:00:00Z', ends_at: '2030-01-01T01:00:00Z' };

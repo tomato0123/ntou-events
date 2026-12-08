@@ -43,6 +43,8 @@ tags: [軟體工程, API規格, NTOU]
 | :--- | :--- | :--- | :--- | :--- |
 | **Auth** | `POST` | `/api/auth/register` | 使用者註冊 | 公開 (Public) |
 | **Auth** | `POST` | `/api/auth/login` | 使用者登入 | 公開 (Public) |
+| **Auth** | `POST` | `/api/auth/verify-email` | 驗證校園 Email | 公開 (Public) |
+| **Auth** | `POST` | `/api/auth/resend-verification` | 重新取得驗證連結 | 公開 (Public) |
 | **Users** | `GET` | `/api/users/me` | 取得當前登入者個人資料 | 登入者 (所有角色) |
 | **Users** | `PATCH` | `/api/users/me` | 更新當前登入者個人資料 | 登入者 (所有角色) |
 | **Events** | `GET` | `/api/events` | 取得所有活動列表 | 公開 (Public) |
@@ -52,8 +54,11 @@ tags: [軟體工程, API規格, NTOU]
 | **Events** | `DELETE` | `/api/events/{id}` | 刪除活動 | `admin` / `event_manager` |
 | **Registrations** | `POST` | `/api/events/{id}/register` | 報名指定活動 | 登入者 (所有角色) |
 | **Registrations** | `GET` | `/api/users/me/registrations` | 查看自己的報名紀錄 (US-05) | 登入者 (所有角色) |
-| **Registrations** | `PATCH` | `/api/registrations/{id}/cancel` | 取消報名 | 報名者本人 / `admin` |
+| **Registrations** | `DELETE` | `/api/users/me/registrations/{id}` | 取消本人報名 | 僅限報名者本人 |
 | **Registrations** | `GET` | `/api/events/{id}/registrations` | 查看活動報名名單 | `admin` / `event_manager` |
+| **Admin** | `GET` | `/api/admin/users` | 查詢使用者帳號 | 僅限 `admin` |
+| **Admin** | `PATCH` | `/api/admin/users/{id}/role` | 授予或撤銷活動管理者權限 | 僅限 `admin` |
+| **Admin** | `GET` | `/api/admin/role-changes` | 查詢權限異動紀錄 | 僅限 `admin` |
 
 ---
 
@@ -93,17 +98,22 @@ tags: [軟體工程, API規格, NTOU]
 **Response `201 Created`**
 ```json
 {
-  "message": "註冊成功",
+  "message": "帳號已建立。開發模式，請到後端主控台查看驗證連結。",
   "data": {
     "id": 1,
     "name": "王小明",
     "email": "ming@campus.edu.tw",
     "role": "user",
     "campus_identity": "student",
-    "gender": "男"
-  }
+    "gender": "男",
+    "email_verified": false,
+    "email_verified_at": null
+  },
+  "verification_email": { "status": "console" }
 }
 ```
+
+`verification_email.status` 為 `console` 時，驗證連結顯示在開發環境的後端主控台。`sent` 表示已送出，`failed` 表示帳號已建立但寄送失敗，可透過重寄端點再試。
 
 :::warning
 **常見錯誤：**
@@ -134,7 +144,11 @@ tags: [軟體工程, API規格, NTOU]
     "id": 1,
     "name": "王小明",
     "email": "ming@campus.edu.tw",
-    "role": "user"
+    "role": "user",
+    "campus_identity": "student",
+    "gender": "男",
+    "email_verified": true,
+    "email_verified_at": "2026-10-21T12:00:00Z"
   }
 }
 ```
@@ -159,7 +173,9 @@ tags: [軟體工程, API規格, NTOU]
   "email": "ming@campus.edu.tw",
   "role": "user",
   "campus_identity": "student",
-  "gender": "男"
+  "gender": "男",
+  "email_verified": true,
+  "email_verified_at": "2026-10-21T12:00:00Z"
 }
 ```
 
@@ -196,10 +212,27 @@ tags: [軟體工程, API規格, NTOU]
     "email": "ming@campus.edu.tw",
     "role": "user",
     "campus_identity": "teacher",
-    "gender": "男"
+    "gender": "男",
+    "email_verified": true,
+    "email_verified_at": "2026-10-21T12:00:00Z"
   }
 }
 ```
+
+---
+
+#### 1.5 驗證校園 Email
+- **端點** `POST /api/auth/verify-email`（公開）
+- **請求** `{ "token": "<驗證連結中的驗證碼>" }`
+- **成功** `200 OK`，回傳 `{ "message": "Email 驗證成功，現在可以報名活動了" }`。
+- **錯誤** `400` 驗證碼無效，`409` 驗證碼已使用，`410` 驗證碼已過期。
+
+#### 1.6 重寄驗證連結
+- **端點** `POST /api/auth/resend-verification`（公開）
+- **請求** `{ "email": "ming@campus.edu.tw" }`
+- **成功** `202 Accepted`，回傳 `{ "message": "..." }`。相同寄送模式下，未註冊與已驗證的 Email 也會收到相同的通用訊息。成功產生新連結後，舊連結會失效。
+- **錯誤** `400` Email 格式無效，`429` 超過重寄限制，`503` 寄送失敗。`429` 回應附 `Retry-After`。同一帳號須間隔至少 60 秒，每小時最多五次（含註冊時的連結）。
+- 開發環境使用 `MAIL_TRANSPORT=console` 時，到後端主控台查看驗證連結。
 
 ---
 
@@ -377,7 +410,7 @@ tags: [軟體工程, API規格, NTOU]
 ### 3. 報名模組 (Registrations)
 
 #### 3.1 報名指定活動
-- **資格與時間檢查（待實作）**：驗證登入後，於同一交易內檢查 `is_published = true`、`registration_opens_at <= t < registration_closes_at` 且 `t < starts_at`，再寫入。t 由後端／資料庫取得，須與活動設定更新協調鎖定，避免檢查與寫入間設定被修改。
+- **資格與時間檢查**：驗證登入後，於同一交易內確認校園 Email 已驗證、活動已公開，且 `registration_opens_at <= t < registration_closes_at`、`t < starts_at`，再寫入。後端鎖定活動設定後取得時間 `t`。Email 未驗證回 `403`。
 - 未登入／無效憑證回傳 401；不存在／未公開回傳 404；尚未開放、已截止或已開始回傳 409 與對應中文原因，不得新增紀錄。取消後重報也須符合相同條件。
 - 只有 COMMIT 成功才回傳 201；儲存失敗須回滾並回傳錯誤，不得顯示成功。MVP 狀態仍為 registered／cancelled，名額與候補屬進階需求。
 - **Endpoint**：`POST /api/events/{id}/register`
@@ -458,20 +491,19 @@ tags: [軟體工程, API規格, NTOU]
 
 ---
 
-#### 3.3 取消報名
-- **Endpoint**：`PATCH /api/registrations/{id}/cancel`
-- **權限需求**：需帶 Bearer Token（僅限紀錄本人或 `admin` 操作）
-- **Path Parameter**：`id` (INTEGER) - 報名紀錄編號 (`registrations.id`)
-- **後端規則**：
-  - 將目標紀錄的 `status` 更新為 `'cancelled'`，**不可刪除資料列**。
-  - 若目標紀錄原本狀態即為 `'cancelled'`，回傳 `400 Bad Request`。
+#### 3.3 取消本人報名（US-04）
+- **端點** `DELETE /api/users/me/registrations/{id}`
+- **權限** 需帶 Bearer Token。後端以 Token 的使用者編號查核報名歸屬，只有報名者本人可取消。
+- **路徑參數** `id` 為報名紀錄編號（`registrations.id`），須為正整數。
+- 活動開始前，使用者可取消自己仍為 `registered` 的報名，即使報名期間已截止。
+- 取消成功後將 `status` 更新為 `cancelled`，並保留原報名紀錄。
 
-**Request Body**：無需傳送
+此請求無需傳送 Request Body。
 
 **Response `200 OK`**
 ```json
 {
-  "message": "已取消報名",
+  "message": "取消報名成功",
   "data": {
     "id": 5002,
     "user_id": 1,
@@ -483,10 +515,11 @@ tags: [軟體工程, API規格, NTOU]
 ```
 
 :::warning
-**常見錯誤：**
-- `400 Bad Request`：`{"error": "該報名紀錄已處於取消狀態"}`
-- `403 Forbidden`：`{"error": "無權限取消他人的報名紀錄"}`
-- `404 Not Found`：`{"error": "找不到該筆報名紀錄"}`
+**常見錯誤**
+- `400 Bad Request` 表示報名紀錄編號無效。
+- `401 Unauthorized` 表示缺少有效的 Bearer Token。
+- `404 Not Found` 表示報名紀錄不存在、已取消或屬於其他使用者。
+- `409 Conflict` 表示活動已開始，原報名狀態維持有效。
 :::
 
 ---
@@ -527,6 +560,54 @@ tags: [軟體工程, API規格, NTOU]
 - `403 Forbidden`：`{"error": "權限不足"}`
 - `404 Not Found`：`{"error": "找不到該活動"}`
 :::
+
+---
+
+### 4. 管理模組 (Administration)
+
+這三支 API 都需要 Bearer Token，並依資料庫中的目前角色確認 `admin` 權限。缺少有效憑證或帳號不存在回 `401`，其他角色回 `403`。
+
+#### 4.1 查詢使用者帳號
+- **端點** `GET /api/admin/users`
+- **查詢參數** `search` 選填，依姓名或 Email 比對，長度上限 100 字，超過回 `400`。未指定關鍵字時依帳號 ID 列出。
+- **成功** `200 OK`，最多返回 50 筆，以 `has_more` 表示是否仍有符合條件的資料。
+
+```json
+{
+  "data": [{ "id": 7, "name": "王小明", "email": "ming@campus.edu.tw", "role": "user", "campus_identity": "student" }],
+  "has_more": false
+}
+```
+
+#### 4.2 授予或撤銷活動管理者權限
+- **端點** `PATCH /api/admin/users/{id}/role`
+- **請求** `{ "role": "event_manager" }` 授予權限，或 `{ "role": "user" }` 撤銷權限。
+- **成功** `200 OK`，回應包含 `previous_role`。角色實際變更時會一併建立異動紀錄。
+- **錯誤** `400` 表示帳號編號或角色無效。`404` 表示帳號不存在或是不能由此 API 變更的系統管理員帳號。
+
+```json
+{
+  "message": "已授予活動管理者權限",
+  "data": { "id": 7, "name": "王小明", "email": "ming@campus.edu.tw", "role": "event_manager", "campus_identity": "student", "previous_role": "user" }
+}
+```
+
+#### 4.3 查詢權限異動紀錄
+- **端點** `GET /api/admin/role-changes`
+- **成功** `200 OK`，回傳最近 20 筆權限異動，依 `changed_at`、`id` 由新到舊排列。
+
+```json
+{
+  "data": [
+    {
+      "id": 1, "old_role": "user", "new_role": "event_manager", "changed_at": "2026-11-18T01:50:00.000Z",
+      "operator": { "id": 99, "name": "系統管理員", "email": "admin@campus.edu.tw" },
+      "target": { "id": 7, "name": "王小明", "email": "ming@campus.edu.tw" }
+    }
+  ]
+}
+```
+
 ## 2026-11-06 同步紀錄與驗收
 
 US-07／UI-05 負責保存與驗證期間及公開設定；US-01 負責公開查詢過濾；US-03／UI-02 負責報名交易的資格檢查與成功／失敗提示。需測試未公開直連、開放前、開放當下、截止當下、已開始／結束、重複及併發報名、取消後重報與儲存失敗。欄位、遷移、前後端及驗收完成前不得標記需求完成。
