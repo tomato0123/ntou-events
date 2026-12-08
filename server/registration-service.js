@@ -30,6 +30,34 @@ function registrationData(row) {
   };
 }
 
+function registrationError(statusCode, message) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+function checkRegistrationWindow(event, now) {
+  if (event?.is_published !== true) {
+    throw registrationError(404, '找不到該活動');
+  }
+
+  const opensAt = new Date(event.registration_opens_at ?? NaN).getTime();
+  const closesAt = new Date(event.registration_closes_at ?? NaN).getTime();
+  const startsAt = new Date(event.starts_at ?? NaN).getTime();
+  if (![opensAt, closesAt, startsAt].every(Number.isFinite)) {
+    throw registrationError(409, '活動尚未設定完整報名期間');
+  }
+  if (now < opensAt) throw registrationError(409, '活動尚未開放報名');
+  if (now >= startsAt) throw registrationError(409, '活動已開始，無法報名');
+  if (now >= closesAt) throw registrationError(409, '活動報名已截止');
+}
+
+function checkCancellationWindow(event, now) {
+  const startsAt = new Date(event.starts_at ?? NaN).getTime();
+  if (!Number.isFinite(startsAt)) {
+    throw registrationError(409, '活動尚未設定開始時間，無法取消報名');
+  }
+  if (now >= startsAt) throw registrationError(409, '活動已開始，無法取消報名');
+}
+
 function checkManagerPermission(currentUser) {
   if (!currentUser) {
     const error = new Error('未登入或憑證無效');
@@ -122,23 +150,19 @@ async function registerForEvent(userId, eventId, customPool = null) {
     // US-02／BFR-03：須完成校園 Email 驗證才能報名
     const member = mockUsers.find(user => user.id === safeUserId);
     if (!member) {
-      throw Object.assign(new Error('登入帳號不存在或已失效'), { statusCode: 401 });
+      throw registrationError(401, '登入帳號不存在或已失效');
     }
     if (!member.email_verified_at) {
-      throw Object.assign(new Error('請先完成校園 Email 驗證才能報名活動'), { statusCode: 403 });
+      throw registrationError(403, '請先完成校園 Email 驗證才能報名活動');
     }
-    if (!mockEvents.some(event => event.id === safeEventId)) {
-      const error = new Error('找不到該活動');
-      error.statusCode = 404;
-      throw error;
-    }
+    const event = mockEvents.find(item => item.id === safeEventId);
+    const now = Date.now();
+    checkRegistrationWindow(event, now);
     if (mockRegistrations.some(registration =>
       registration.user_id === safeUserId &&
       registration.event_id === safeEventId &&
       registration.status === 'registered')) {
-      const error = new Error('您已報名過此活動，請勿重複報名');
-      error.statusCode = 409;
-      throw error;
+      throw registrationError(409, '您已報名過此活動，請勿重複報名');
     }
 
     const registration = {
@@ -146,7 +170,7 @@ async function registerForEvent(userId, eventId, customPool = null) {
       user_id: safeUserId,
       event_id: safeEventId,
       status: 'registered',
-      registered_at: new Date().toISOString()
+      registered_at: new Date(now).toISOString()
     };
     mockRegistrations.push(registration);
     return registrationData(registration);
@@ -161,20 +185,18 @@ async function registerForEvent(userId, eventId, customPool = null) {
       [safeUserId]
     )).rows[0];
     if (!member) {
-      throw Object.assign(new Error('登入帳號不存在或已失效'), { statusCode: 401 });
+      throw registrationError(401, '登入帳號不存在或已失效');
     }
     if (!member.email_verified_at) {
-      throw Object.assign(new Error('請先完成校園 Email 驗證才能報名活動'), { statusCode: 403 });
+      throw registrationError(403, '請先完成校園 Email 驗證才能報名活動');
     }
-    const eventResult = await client.query(
-      'SELECT id FROM events WHERE id = $1',
+    // 鎖定活動設定，避免檢查後、報名寫入前被改期或下架。
+    const event = (await client.query(
+      `SELECT is_published, registration_opens_at, registration_closes_at, starts_at
+       FROM events WHERE id = $1 FOR SHARE`,
       [safeEventId]
-    );
-    if (eventResult.rowCount === 0) {
-      const error = new Error('找不到該活動');
-      error.statusCode = 404;
-      throw error;
-    }
+    )).rows[0];
+    checkRegistrationWindow(event, Date.now());
 
     const result = await client.query(
       `INSERT INTO registrations (user_id, event_id, status)
@@ -185,16 +207,12 @@ async function registerForEvent(userId, eventId, customPool = null) {
     await client.query('COMMIT');
     return registrationData(result.rows[0]);
   } catch (error) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
     if (error.code === '23505') {
-      const duplicate = new Error('您已報名過此活動，請勿重複報名');
-      duplicate.statusCode = 409;
-      throw duplicate;
+      throw registrationError(409, '您已報名過此活動，請勿重複報名');
     }
     if (error.code === '23503') {
-      const missing = new Error('找不到使用者或活動');
-      missing.statusCode = 404;
-      throw missing;
+      throw registrationError(404, '找不到使用者或活動');
     }
     throw error;
   } finally {
@@ -213,30 +231,39 @@ async function cancelMyRegistration(userId, registrationId, customPool = null) {
       item.id === safeRegistrationId &&
       item.user_id === safeUserId &&
       item.status === 'registered');
-    if (!registration) {
-      const error = new Error('找不到可取消的本人有效報名');
-      error.statusCode = 404;
-      throw error;
-    }
+    const event = registration && mockEvents.find(item => item.id === registration.event_id);
+    if (!event) throw registrationError(404, '找不到可取消的本人有效報名');
+    checkCancellationWindow(event, Date.now());
     registration.status = 'cancelled';
     return registrationData(registration);
   }
 
-  const result = await activePool.query(
-    `UPDATE registrations
-     SET status = 'cancelled'
-     WHERE id = $1
-       AND user_id = $2
-       AND status = 'registered'
-     RETURNING id, user_id, event_id, status, registered_at`,
-    [safeRegistrationId, safeUserId]
-  );
-  if (result.rowCount === 0) {
-    const error = new Error('找不到可取消的本人有效報名');
-    error.statusCode = 404;
+  const client = await activePool.connect();
+  try {
+    await client.query('BEGIN');
+    const event = (await client.query(
+      `SELECT e.starts_at
+       FROM registrations AS r JOIN events AS e ON r.event_id = e.id
+       WHERE r.id = $1 AND r.user_id = $2 AND r.status = 'registered'
+       FOR SHARE OF e FOR NO KEY UPDATE OF r`,
+      [safeRegistrationId, safeUserId]
+    )).rows[0];
+    if (!event) throw registrationError(404, '找不到可取消的本人有效報名');
+    checkCancellationWindow(event, Date.now());
+
+    const result = await client.query(
+      `UPDATE registrations SET status = 'cancelled' WHERE id = $1
+       RETURNING id, user_id, event_id, status, registered_at`,
+      [safeRegistrationId]
+    );
+    await client.query('COMMIT');
+    return registrationData(result.rows[0]);
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     throw error;
+  } finally {
+    client.release();
   }
-  return registrationData(result.rows[0]);
 }
 
 async function getMyRegistrations(userId, customPool = null) {

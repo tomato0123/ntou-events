@@ -33,8 +33,12 @@ test.beforeEach(() => {
   sentMails.length = 0;
   mockRegistrations.length = 0;
   mockEvents.length = 0;
+  const now = Date.now();
   mockEvents.push({ id: 301, title: '測試活動', description: '說明', location: '教室',
-    starts_at: '2030-01-10T10:00:00Z', ends_at: '2030-01-10T12:00:00Z', is_published: true, manager_id: null });
+    registration_opens_at: new Date(now - 60000).toISOString(),
+    registration_closes_at: new Date(now + 60000).toISOString(),
+    starts_at: new Date(now + 120000).toISOString(), ends_at: new Date(now + 180000).toISOString(),
+    is_published: true, manager_id: null });
 });
 
 const post = (path, body, token) => fetch(`${base}${path}`, {
@@ -133,8 +137,22 @@ test('US-02／US-03：未驗證不可報名；驗證後同一 Token 可報名，
   assert.equal(verified.status, 200);
   assert.equal((await (await get('/users/me', token)).json()).email_verified, true);
 
-  assert.equal((await post('/events/301/register', {}, token)).status, 201);
+  mockEvents[0].is_published = false;
+  assert.equal((await post('/events/301/register', {}, token)).status, 404);
+  assert.equal(mockRegistrations.length, 0);
+  mockEvents[0].is_published = true;
+
+  const registered = await post('/events/301/register', {}, token);
+  assert.equal(registered.status, 201);
+  const { data: registration } = await registered.json();
   assert.equal((await post('/events/301/register', {}, token)).status, 409);
+
+  mockEvents[0].starts_at = new Date(Date.now() - 1).toISOString();
+  const cancellation = await fetch(`${base}/users/me/registrations/${registration.id}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(cancellation.status, 409);
+  assert.equal(mockRegistrations[0].status, 'registered');
 });
 
 test('驗證連結：無效 400、已使用 409、過期 410', async () => {
