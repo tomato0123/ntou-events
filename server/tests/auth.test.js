@@ -3,8 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { randomBytes } = require('node:crypto');
+const jwt = require('jsonwebtoken');
 
 process.env.USE_MOCK_DB = 'true';
+process.env.JWT_SECRET = randomBytes(32).toString('hex');
 process.env.ALLOWED_CAMPUS_EMAIL_DOMAINS = 'mail.ntou.edu.tw,ntou.edu.tw';
 process.env.PUBLIC_APP_URL = 'http://127.0.0.1:8000';
 process.env.MAIL_TRANSPORT = 'console';
@@ -123,6 +126,18 @@ test('登入：密碼錯誤與帳號不存在回傳相同訊息；正確時取�
   assert.equal(meBody.name, '王小明');
   assert.ok(!('password_hash' in meBody));
   assert.equal((await get('/users/me')).status, 401);
+});
+
+test('登入切換：同一測試密鑰簽發的原型 Token 回傳 401，正式登入後可查詢帳號', async () => {
+  const registration = await post('/auth/register', student);
+  const { data: user } = await registration.json();
+  const prototypeToken = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+  assert.equal((await get('/users/me', prototypeToken)).status, 401);
+
+  const session = await loginToken();
+  const currentUser = await get('/users/me', session);
+  assert.equal(currentUser.status, 200);
+  assert.equal((await currentUser.json()).id, user.id);
 });
 
 test('US-02／US-03：未驗證不可報名；驗證後同一 Token 可報名，重複報名 409', async () => {

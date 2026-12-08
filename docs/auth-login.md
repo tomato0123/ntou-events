@@ -49,7 +49,7 @@ UPDATE users SET role = 'admin' WHERE email = 'your.name@mail.ntou.edu.tw';
 
 | 變數 | 說明 |
 | --- | --- |
-| `JWT_SECRET` | 至少 32 字元；未設定時後端拒絕啟動 |
+| `JWT_SECRET` | 至少 32 字元的隨機密鑰；未設定時後端拒絕啟動。共用測試環境從原型登入切換時要換發，步驟見 [後端開發說明](../server/README.md#從原型登入切換共用測試環境)。 |
 | `ALLOWED_CAMPUS_EMAIL_DOMAINS` | 允許註冊的網域，逗號分隔（含子網域）。**範例值 `mail.ntou.edu.tw,ntou.edu.tw` 須由小組確認**；未設定時註冊回 503 |
 | `PUBLIC_APP_URL` | 驗證信連結的網站網址，須與實際開啟網頁的網址相同（預設 `http://127.0.0.1:<PORT>`） |
 | `EMAIL_VERIFICATION_TTL_MINUTES` | 驗證連結有效分鐘數，預設 1440 |
@@ -67,7 +67,7 @@ UPDATE users SET role = 'admin' WHERE email = 'your.name@mail.ntou.edu.tw';
 
 ```powershell
 cd server
-npm.cmd test          # 全部後端測試（含 tests/auth.test.js 9 項）
+npm.cmd test          # 全部後端測試（含 tests/auth.test.js）
 ```
 
 `tests/auth.test.js`（模擬資料）涵蓋 SRD US-02 測試方法：允許／不允許網域、重複 Email、錯誤密碼、無效／過期／已使用連結、重寄、未驗證不可報名且不新增紀錄、註冊無法取得管理權限。另以本機拋棄式 PostgreSQL 18 驗證實際 SQL 20 項（非 CI）、遷移套用於 UI-07 版舊資料庫（保留既有帳號）、大小寫重複 Email 時遷移中止不變更，並在瀏覽器完成「註冊→未驗證登入→驗證→升為管理員→建立活動→名單」端到端流程。CI 已加入遷移重複執行檢查。

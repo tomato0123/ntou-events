@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 
 process.env.USE_MOCK_DB = 'true';
+process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
 const app = require('../index');
 const { generateToken } = require('../auth-middleware');
 const { mockUsers } = require('../registration-service');

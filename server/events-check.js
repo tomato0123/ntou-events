@@ -7,6 +7,7 @@
  */
 
 process.env.USE_MOCK_DB = 'true'; // 啟用測試模式 (亦可相容真實資料庫)
+process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
 
 const app = require('./index');
 const { generateToken } = require('./auth-middleware');

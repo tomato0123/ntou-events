@@ -156,6 +156,22 @@ Content-Type: application/json
 - 既有資料庫先備份，再執行 `database/add_auth_email_verification.sql`。
 - 第一位系統管理員需在資料庫手動設定。完整說明見 [帳號功能文件](../docs/auth-login.md)。
 
+### 從原型登入切換共用測試環境
+
+先停用舊後端並備份測試資料庫。以下命令適用於已具備活動負責人、報名期間和公開狀態欄位的既有資料庫。
+先確認 PostgreSQL 連線設定（`PGHOST`、`PGPORT`、`PGDATABASE`、`PGUSER`）指向共用測試庫，再從專案根目錄執行：
+
+```powershell
+psql -X -v ON_ERROR_STOP=1 `
+  -f database/add_auth_email_verification.sql `
+  -f database/add_registrations_one_active.sql `
+  -f database/add_role_change_logs.sql
+```
+
+若遷移因正規化後的 Email 或有效報名重複而停止，先確認要保留的資料，再重跑。各腳本可重複執行。新建空白資料庫使用 `database/schema.sql`。
+
+換發至少 32 字元的隨機 `JWT_SECRET`，更新共用環境的每個後端實例後啟動新版。原型 Token 缺少新版的簽發者欄位，應在 `GET /api/users/me` 收到 `401`。使用正式測試帳密重新登入後，應能讀取本人資料，再以管理員驗證權限管理畫面。
+
 ## UI-07：使用者權限管理
 
 頁面 `admin-users.html`，另新增 `GET /api/admin/users`（帳號查詢）與 `GET /api/admin/role-changes`（最近異動紀錄），皆僅限系統管理員。

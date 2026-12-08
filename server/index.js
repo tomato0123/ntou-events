@@ -8,7 +8,8 @@ const {
   getEventById
 } = require('./event-service');
 const {
-  authenticateToken
+  authenticateToken,
+  requireJwtSecret
 } = require('./auth-middleware');
 const {
   registerForEvent,
@@ -381,9 +382,10 @@ const HOST = process.env.HOST || '127.0.0.1';
 
 // 僅在直接透過 node index.js 啟動時才監聽 port
 if (require.main === module) {
-  // 正式登入啟用後不可使用程式內建的預設密鑰，否則任何人都能偽造 Token
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-    console.error('啟動失敗：請在 server/.env 設定至少 32 字元的 JWT_SECRET');
+  try {
+    requireJwtSecret();
+  } catch (error) {
+    console.error('啟動失敗：', error.message);
     process.exit(1);
   }
   if (!process.env.ALLOWED_CAMPUS_EMAIL_DOMAINS) {
