@@ -112,7 +112,6 @@
   function toGoogleCalendarUtc(isoString) {
     const date = new Date(isoString);
     if (!Number.isFinite(date.getTime())) return null;
-    // 轉換為 YYYYMMDDTHHMMSSZ 格式（移除 -、: 與毫秒）
     return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   }
 
@@ -159,7 +158,6 @@
         const popup = window.open(calendarUrl, '_blank', 'noopener,noreferrer');
 
         if (!popup) {
-          // 瀏覽器阻擋彈出視窗時的友善提示與備用連結
           setCalendarMessage('error', '瀏覽器已阻擋新分頁，請允許彈出視窗後再試一次。');
           return;
         }
@@ -192,6 +190,35 @@
     return { text: '報名開放中', open: true };
   }
 
+  // ===== 依活動狀態轉換報名按鈕顯示與可用性 =====
+  function applyRegisterButtonState(currentStatus, isMock) {
+    const buttonMap = {
+      尚未開放報名: { text: '尚未開放報名', disabled: true },
+      報名開放中: { text: '報名活動', disabled: false },
+      報名已截止: { text: '報名已截止', disabled: true },
+      進行中: { text: '報名已截止', disabled: true },
+      已結束: { text: '報名已截止', disabled: true }
+    };
+
+    const config = buttonMap[currentStatus.text] || {
+      text: currentStatus.open ? '報名活動' : '報名已截止',
+      disabled: !currentStatus.open
+    };
+
+    registerBtn.disabled = config.disabled;
+    registerBtn.textContent = config.text;
+
+    if (!currentStatus.open) {
+      setMessage('', `此活動目前狀態為「${currentStatus.text}」，目前不開放報名。`);
+    } else if (isMock) {
+      setMessage('', '【Mock 測試模式】目前使用前端假資料展示，可直接點擊「報名活動」測試成功訊息 UI！');
+    } else if (!window.NtouSession?.getToken()) {
+      setMessage('', '目前開放報名中，請先登入帳號後再進行報名。');
+    } else {
+      setMessage('', '目前開放報名中，點擊「報名活動」即可送出報名。');
+    }
+  }
+
   function setMessage(type, text) {
     messageBox.className = `status-message-box${type ? ` ${type}` : ''}`;
     messageBox.textContent = text;
@@ -218,25 +245,11 @@
     statusTextEl.textContent = currentStatus.text;
     statusTextEl.className = `status-tag${currentStatus.open ? '' : ' closed'}`;
 
-    if (!currentStatus.open) {
-      registerBtn.disabled = true;
-      registerBtn.textContent = '報名已截止';
-      setMessage('', `此活動目前狀態為「${currentStatus.text}」，不開放線上報名。`);
-    } else if (isMock) {
-      registerBtn.disabled = false;
-      registerBtn.textContent = '報名活動';
-      setMessage('', '【Mock 測試模式】目前使用前端假資料展示，可直接點擊「報名活動」測試成功訊息 UI！');
-    } else if (!window.NtouSession?.getToken()) {
-      registerBtn.disabled = false;
-      registerBtn.textContent = '報名活動';
-      setMessage('', '請先登入帳號以進行活動報名。');
-    } else {
-      registerBtn.disabled = false;
-      registerBtn.textContent = '報名活動';
-      setMessage('', '目前開放報名中，點擊「報名活動」即可送出報名。');
-    }
+    applyRegisterButtonState(currentStatus, isMock);
 
     registerBtn.onclick = async () => {
+      if (registerBtn.disabled) return;
+
       if (isMock) {
         registerBtn.disabled = true;
         registerBtn.textContent = '報名處理中…';
@@ -269,12 +282,11 @@
         registerBtn.textContent = '已報名';
         setMessage('success', data.message || '報名成功！已將您加入此活動名單。');
       } catch (err) {
-        registerBtn.disabled = false;
-        registerBtn.textContent = '報名活動';
+        applyRegisterButtonState(currentStatus, false);
         setMessage('error', `報名失敗：${err.message}`);
       }
     };
-    
+
     setupGoogleCalendarAction(event);
 
     loadingEl.hidden = true;

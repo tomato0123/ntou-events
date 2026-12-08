@@ -4,7 +4,7 @@ const API_BASE = window.NtouConfig.apiBase;
 const PAGE_SIZE = 6;
 
 // ===== 狀態 =====
-const state = { query: '', visible: PAGE_SIZE, events: [], loading: false, failed: false };
+const state = { query: '', visible: PAGE_SIZE, events: [], loading: false, failed: false ,view:'list'};
 let requestId = 0; // 避免舊的回應覆蓋新的搜尋結果
 
 const grid = document.querySelector('#event-grid');
@@ -13,6 +13,26 @@ const dialog = document.querySelector('#event-dialog');
 const resultCount = document.querySelector('#result-count');
 const emptyState = document.querySelector('#empty-state');
 const loadMore = document.querySelector('#load-more');
+
+const viewListBtn = document.querySelector('#view-list-btn');
+const viewMapBtn = document.querySelector('#view-map-btn');
+const mapView = document.querySelector('#map-view');
+const mapStatusBox = document.querySelector('#map-status-box');
+const mapCanvas = document.querySelector('#event-map');
+// 海大常見校園地標座標參考（可依實際活動地點持續擴充）
+const NTOU_LANDMARKS = [
+  { keywords: ['電資大樓', '資工', '電機', '302'], lat:25.150887503635243, lng:121.78013745759067, label: '電資／工學區域' },
+  { keywords: ['行政', '演講廳'], lat:25.150290900709997, lng:121.77629768702374, label: '行政大樓' },
+  { keywords: ['體育館'], lat:25.150150204565104, lng:121.77937523362762, label: '體育區域' },
+  { keywords: ['育樂館'], lat:25.149516513731268, lng:121.77730993276712, label: '體育區域' },
+  { keywords: ['圖書館', '海洋'], lat:25.150179216103076, lng:121.77540719366571, label: '圖書館／校區中心' },
+  { keywords: ['展示廳'], lat:25.149773875158377, lng:121.77578375582799, label: '展示區域'}
+];
+const NTOU_DEFAULT_CENTER = { lat: 25.1498, lng: 121.7745 };
+
+let mapInstance = null;
+let mapMarkers = [];
+let mapScriptPromise = null;
 
 // ===== 時間格式（統一 Asia/Taipei）=====
 const dateFormat = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', weekday: 'short' });
@@ -115,6 +135,153 @@ async function fetchEvents(query = '') {
   }
 }
 
+// ===== Google Maps 地圖檢視（UI-08）=====
+function setMapStatus(type, text) {
+  if (!mapStatusBox) return;
+  mapStatusBox.hidden = !text;
+  mapStatusBox.className = `status-message-box${type ? ` ${type}` : ''}`;
+  mapStatusBox.textContent = text;
+}
+
+function resolveEventCoordinate(event, index) {
+  if (typeof event.lat === 'number' && typeof event.lng === 'number') {
+    return { lat: event.lat, lng: event.lng, matched: true };
+  }
+  const loc = String(event.location || '');
+  const hit = NTOU_LANDMARKS.find(item => item.keywords.some(k => loc.includes(k)));
+  if (hit) {
+    // 同一地標多場活動時做微幅偏移，避免標記完全重疊
+    const offset = (index % 5) * 0.00012;
+    return { lat: hit.lat + offset, lng: hit.lng + offset, matched: true };
+  }
+  return {
+    lat: NTOU_DEFAULT_CENTER.lat + ((index % 5) - 2) * 0.0002,
+    lng: NTOU_DEFAULT_CENTER.lng + ((index % 3) - 1) * 0.0002,
+    matched: false
+  };
+}
+
+function loadGoogleMapsSdk() {
+  if (window.google?.maps?.Map) return Promise.resolve(window.google.maps);
+  const apiKey = window.NtouConfig?.googleMapsApiKey;
+  if (!apiKey) {
+    return Promise.reject(new Error('尚未設定 Google Maps API Key（window.NtouConfig.googleMapsApiKey）'));
+  }
+  if (mapScriptPromise) return mapScriptPromise;
+
+  mapScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&language=zh-TW`;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (window.google?.maps?.Map) resolve(window.google.maps);
+      else reject(new Error('Google Maps 元件初始化失敗'));
+    };
+    script.onerror = () => {
+      mapScriptPromise = null;
+      reject(new Error('無法載入 Google Maps 腳本，請檢查網路或 API Key 設定'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return mapScriptPromise;
+}
+
+function clearMapMarkers() {
+  mapMarkers.forEach(marker => marker.setMap(null));
+  mapMarkers = [];
+}
+
+function renderFallbackLocationList(events) {
+  const list = element('ul', 'fallback-location-list');
+  events.forEach((ev, idx) => {
+    const coord = resolveEventCoordinate(ev, idx);
+    const li = element('li');
+    const info = element('span', '', `${ev.title} — ${ev.location || '未提供地點'}（${coord.matched ? '近似校園座標' : '預設海大校區中心'}）`);
+    const openBtn = element('button', 'button button-small button-outline', '查看詳情');
+    openBtn.type = 'button';
+    openBtn.addEventListener('click', () => showEvent(ev.id));
+    li.append(info, ' ', openBtn);
+    list.append(li);
+  });
+  mapCanvas.replaceChildren(
+    element('p', '', '目前無法顯示互動式地圖，仍可點選下方活動查看詳情：'),
+    list
+  );
+}
+
+async function renderMapView() {
+  if (!mapView || !mapCanvas) return;
+  clearMapMarkers();
+
+  if (!state.events.length) {
+    setMapStatus('', '目前沒有可顯示於地圖的活動。');
+    mapCanvas.replaceChildren(element('p', '', '尚無活動標記'));
+    return;
+  }
+
+  setMapStatus('', '正在載入活動地圖…');
+  try {
+    const maps = await loadGoogleMapsSdk();
+    if (!mapInstance) {
+      mapInstance = new maps.Map(mapCanvas, {
+        center: NTOU_DEFAULT_CENTER,
+        zoom: 16
+      });
+    }
+
+    const bounds = new maps.LatLngBounds();
+    state.events.forEach((ev, idx) => {
+      const coord = resolveEventCoordinate(ev, idx);
+      const position = { lat: coord.lat, lng: coord.lng };
+      const marker = new maps.Marker({
+        map: mapInstance,
+        position,
+        title: `${ev.title}（${ev.location || '未提供地點'}）`
+      });
+      marker.addListener('click', () => showEvent(ev.id));
+      mapMarkers.push(marker);
+      bounds.extend(position);
+    });
+
+    if (state.events.length > 1) {
+      mapInstance.fitBounds(bounds);
+    } else {
+      mapInstance.setCenter(mapMarkers[0].getPosition());
+      mapInstance.setZoom(17);
+    }
+
+    setMapStatus('success', `已於地圖標示 ${state.events.length} 場活動，點選標記可開啟活動詳情。`);
+  } catch (err) {
+    console.warn('地圖檢視降級顯示：', err);
+    setMapStatus('error', `地圖載入失敗：${err.message}（不影響活動搜尋與瀏覽）`);
+    renderFallbackLocationList(state.events);
+  }
+}
+
+function setViewMode(mode) {
+  state.view = mode === 'map' ? 'map' : 'list';
+  const isMap = state.view === 'map';
+
+  if (viewListBtn) {
+    viewListBtn.setAttribute('aria-pressed', String(!isMap));
+    viewListBtn.classList.toggle('button-outline', isMap);
+  }
+  if (viewMapBtn) {
+    viewMapBtn.setAttribute('aria-pressed', String(isMap));
+    viewMapBtn.classList.toggle('button-outline', !isMap);
+  }
+
+  grid.hidden = isMap;
+  loadMore.hidden = isMap || state.visible >= state.events.length;
+  if (mapView) mapView.hidden = !isMap;
+
+  if (isMap && !state.loading && !state.failed) {
+    renderMapView();
+  }
+}
+
 // ===== 畫面渲染 =====
 function render() {
   emptyState.hidden = true;
@@ -142,6 +309,9 @@ function render() {
   resultCount.textContent = `共 ${total} 場活動${state.query ? ` · 搜尋「${state.query}」` : ''}`;
   emptyState.hidden = total !== 0;
   loadMore.hidden = state.visible >= total;
+  if (state.view === 'map') {
+    setViewMode('map');
+  }
 }
 
 // ===== 彈窗與頁面跳轉 =====
@@ -178,6 +348,10 @@ function readUrl() {
 }
 
 // ===== 事件綁定 =====
+
+viewListBtn?.addEventListener('click', () => setViewMode('list'));
+viewMapBtn?.addEventListener('click', () => setViewMode('map'));
+
 document.querySelector('#search-form').addEventListener('submit', event => {
   event.preventDefault();
   runSearch(search.value);

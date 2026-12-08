@@ -1,4 +1,7 @@
 // 明確啟動的獨立 UI 測試環境。只綁定 loopback，不讀 .env、不連 PostgreSQL。
+
+const googleMapsApiKey =process.env.GOOGLE_MAPS_API_KEY || 'AIzaSyANDkcONr1DkMrVyfz6p14k_WV6iPkVyrY';//測試等等刪
+
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,12 +22,18 @@ mockUsers.push(...Object.values(accounts),
   { id: 101, role: 'user', name: '王小明（測試）', email: 'ming@example.test', campus_identity: 'student', gender: '男' },
   { id: 102, role: 'user', name: '<img src=x onerror=alert(1)>', email: 'long-name-for-layout-testing@example.test', campus_identity: 'teacher', gender: null },
   { id: 103, role: 'user', name: null, email: 'staff@example.test', campus_identity: 'staff', gender: '女' });
-const common = { location: '電資大樓 302', starts_at: '2030-01-01T01:00:00Z', ends_at: '2030-01-01T04:00:00Z' };
+const common1 = { location: '電資大樓 302', starts_at: '2030-01-01T01:00:00Z', ends_at: '2030-01-01T04:00:00Z' };
+
+//測
+const common2 = { location: '育樂館', starts_at: '2030-01-01T01:00:00Z', ends_at: '2030-01-01T04:00:00Z' };
+const common3 = { location: '展示廳', starts_at: '2030-01-01T01:00:00Z', ends_at: '2030-01-01T04:00:00Z' };
+const common4 = { location: '圖書館', starts_at: '2030-01-01T01:00:00Z', ends_at: '2030-01-01T04:00:00Z' };
+
 mockEvents.push(
-  { ...common, id: 201, title: '海洋永續講座（測試）', manager_id: 10, description:'測一個天崩地裂'},
-  { ...common, id: 202, title: '校園交流工作坊・空名單（測試）', manager_id: 10 },
-  { ...common, id: 203, title: '其他管理者的活動（測試）', manager_id: 20 },
-  { ...common, id: 204, title: '尚未指定負責人的活動（測試）', manager_id: null });
+  { ...common3, id: 201, title: '海洋永續講座（測試）', manager_id: 10, description:'測一個天崩地裂'},
+  { ...common2, id: 202, title: '校園交流工作坊・空名單（測試）', manager_id: 10 },
+  { ...common4, id: 203, title: '其他管理者的活動（測試）', manager_id: 20 },
+  { ...common1, id: 204, title: '尚未指定負責人的活動（測試）', manager_id: null });
 mockRegistrations.push(
   { id: 1001, event_id: 201, user_id: 101, status: 'registered', registered_at: '2029-12-01T00:00:00Z' },
   { id: 1002, event_id: 201, user_id: 102, status: 'cancelled', registered_at: '2029-12-01T01:00:00Z' },
@@ -38,7 +47,16 @@ app.post('/__test__/mode', (req, res) => {
   mode = req.body.mode;
   res.json({ ok: true });
 });
-app.get('/api-config.js', (req, res) => res.type('js').send('window.NtouConfig = Object.freeze({ apiBase: "/api" });'));
+app.get('/api-config.js', (req, res) => {
+  res
+    .type('js')
+    .send(
+      `window.NtouConfig = Object.freeze(${JSON.stringify({
+        apiBase: '/api',
+        googleMapsApiKey
+      })});`
+    );
+});
 app.get('/__test__/controls.js', (req, res) => res.sendFile(path.join(__dirname, 'ui06-controls.js')));
 app.get('/__test__/runner.js', (req, res) => res.sendFile(path.join(__dirname, 'ui06-runner.js')));
 app.get('/__test__/runner', (req, res) => res.type('html').send('<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>UI-06 前端驗收</title><h1>UI-06 前端驗收（獨立測試環境）</h1><pre id="results">測試執行中…</pre><iframe id="subject" title="UI-06 測試頁面" src="/manager.html" style="width:100%;height:750px"></iframe><script src="/__test__/runner.js"></script></html>'));

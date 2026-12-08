@@ -33,7 +33,11 @@ for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manag
 }
 // 後端自行提供網頁時永遠使用同源，支援自訂 PORT 與反向代理。
 app.get('/api-config.js', (req, res) => {
-  res.type('js').send('window.NtouConfig = Object.freeze({ apiBase: "/api" });');
+  const payload = {
+    apiBase: '/api',
+    googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || ''
+  };
+  res.type('js').send(`window.NtouConfig = Object.freeze(${JSON.stringify(payload)});`);
 });
 
 // 健康檢查端點
