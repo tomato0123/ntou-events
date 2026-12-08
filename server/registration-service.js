@@ -10,6 +10,54 @@ const mockRegistrations = [];
 // 測試用目前使用者資料；授權不採用 Token 內可能過時的 role。
 const mockUsers = [];
 
+function positiveInteger(value, label) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 2147483647) {
+    const error = new Error(`${label}必須是有效的正整數`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return parsed;
+}
+
+function registrationData(row) {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    event_id: row.event_id,
+    status: row.status,
+    registered_at: row.registered_at
+  };
+}
+
+function registrationError(statusCode, message) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+function checkRegistrationWindow(event, now) {
+  if (event?.is_published !== true) {
+    throw registrationError(404, '找不到該活動');
+  }
+
+  const opensAt = new Date(event.registration_opens_at ?? NaN).getTime();
+  const closesAt = new Date(event.registration_closes_at ?? NaN).getTime();
+  const startsAt = new Date(event.starts_at ?? NaN).getTime();
+  if (![opensAt, closesAt, startsAt].every(Number.isFinite)) {
+    throw registrationError(409, '活動尚未設定完整報名期間');
+  }
+  if (now < opensAt) throw registrationError(409, '活動尚未開放報名');
+  if (now >= startsAt) throw registrationError(409, '活動已開始，無法報名');
+  if (now >= closesAt) throw registrationError(409, '活動報名已截止');
+}
+
+function checkCancellationWindow(event, now) {
+  const startsAt = new Date(event.starts_at ?? NaN).getTime();
+  if (!Number.isFinite(startsAt)) {
+    throw registrationError(409, '活動尚未設定開始時間，無法取消報名');
+  }
+  if (now >= startsAt) throw registrationError(409, '活動已開始，無法取消報名');
+}
+
 function checkManagerPermission(currentUser) {
   if (!currentUser) {
     const error = new Error('未登入或憑證無效');
@@ -40,7 +88,7 @@ function checkEventOwner(event, currentUser) {
   }
 }
 
-async function getCurrentManager(currentUser, activePool, isMockMode) {
+async function resolveCurrentUser(currentUser, activePool, isMockMode) {
   if (!currentUser || !Number.isInteger(currentUser.id) ||
       currentUser.id <= 0 || currentUser.id > 2147483647) {
     const error = new Error('未登入或憑證無效');
@@ -49,7 +97,26 @@ async function getCurrentManager(currentUser, activePool, isMockMode) {
   }
   const user = isMockMode
     ? mockUsers.find(item => item.id === currentUser.id)
-    : (await activePool.query('SELECT id, role FROM users WHERE id = $1', [currentUser.id])).rows[0];
+    : (await activePool.query(
+      'SELECT id, role FROM users WHERE id = $1',
+      [currentUser.id]
+    )).rows[0];
+  if (!user) {
+    const error = new Error('登入帳號不存在或已失效');
+    error.statusCode = 401;
+    throw error;
+  }
+  return user;
+}
+
+async function getCurrentUser(currentUser, customPool = null) {
+  const activePool = customPool || pool;
+  const isMockMode = process.env.USE_MOCK_DB === 'true' || activePool.isMock;
+  return resolveCurrentUser(currentUser, activePool, isMockMode);
+}
+
+async function getCurrentManager(currentUser, activePool, isMockMode) {
+  const user = await resolveCurrentUser(currentUser, activePool, isMockMode);
   checkManagerPermission(user);
   return user;
 }
@@ -73,18 +140,139 @@ async function getManagedEvents(currentUser, customPool = null) {
   })) };
 }
 
-async function getMyRegistrations(userId, customPool = null) {
-  if (!Number.isInteger(userId) || userId <= 0) {
-    const error = new Error('使用者編號必須是正整數');
-    error.statusCode = 400;
-    throw error;
-  }
-
+async function registerForEvent(userId, eventId, customPool = null) {
+  const safeUserId = positiveInteger(userId, '使用者編號');
+  const safeEventId = positiveInteger(eventId, '活動編號');
   const activePool = customPool || pool;
   const isMockMode = process.env.USE_MOCK_DB === 'true' || activePool.isMock;
 
   if (isMockMode) {
-    const list = mockRegistrations.filter(r => r.user_id === userId);
+    // US-02／BFR-03：須完成校園 Email 驗證才能報名
+    const member = mockUsers.find(user => user.id === safeUserId);
+    if (!member) {
+      throw registrationError(401, '登入帳號不存在或已失效');
+    }
+    if (!member.email_verified_at) {
+      throw registrationError(403, '請先完成校園 Email 驗證才能報名活動');
+    }
+    const event = mockEvents.find(item => item.id === safeEventId);
+    const now = Date.now();
+    checkRegistrationWindow(event, now);
+    if (mockRegistrations.some(registration =>
+      registration.user_id === safeUserId &&
+      registration.event_id === safeEventId &&
+      registration.status === 'registered')) {
+      throw registrationError(409, '您已報名過此活動，請勿重複報名');
+    }
+
+    const registration = {
+      id: mockRegistrations.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+      user_id: safeUserId,
+      event_id: safeEventId,
+      status: 'registered',
+      registered_at: new Date(now).toISOString()
+    };
+    mockRegistrations.push(registration);
+    return registrationData(registration);
+  }
+
+  const client = await activePool.connect();
+  try {
+    await client.query('BEGIN');
+    // US-02／BFR-03：在同一交易內鎖定並確認帳號已完成校園 Email 驗證；未驗證不建立紀錄
+    const member = (await client.query(
+      'SELECT email_verified_at FROM users WHERE id = $1 FOR SHARE',
+      [safeUserId]
+    )).rows[0];
+    if (!member) {
+      throw registrationError(401, '登入帳號不存在或已失效');
+    }
+    if (!member.email_verified_at) {
+      throw registrationError(403, '請先完成校園 Email 驗證才能報名活動');
+    }
+    // 鎖定活動設定，避免檢查後、報名寫入前被改期或下架。
+    const event = (await client.query(
+      `SELECT is_published, registration_opens_at, registration_closes_at, starts_at
+       FROM events WHERE id = $1 FOR SHARE`,
+      [safeEventId]
+    )).rows[0];
+    checkRegistrationWindow(event, Date.now());
+
+    const result = await client.query(
+      `INSERT INTO registrations (user_id, event_id, status)
+       VALUES ($1, $2, 'registered')
+       RETURNING id, user_id, event_id, status, registered_at`,
+      [safeUserId, safeEventId]
+    );
+    await client.query('COMMIT');
+    return registrationData(result.rows[0]);
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') {
+      throw registrationError(409, '您已報名過此活動，請勿重複報名');
+    }
+    if (error.code === '23503') {
+      throw registrationError(404, '找不到使用者或活動');
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function cancelMyRegistration(userId, registrationId, customPool = null) {
+  const safeUserId = positiveInteger(userId, '使用者編號');
+  const safeRegistrationId = positiveInteger(registrationId, '報名編號');
+  const activePool = customPool || pool;
+  const isMockMode = process.env.USE_MOCK_DB === 'true' || activePool.isMock;
+
+  if (isMockMode) {
+    const registration = mockRegistrations.find(item =>
+      item.id === safeRegistrationId &&
+      item.user_id === safeUserId &&
+      item.status === 'registered');
+    const event = registration && mockEvents.find(item => item.id === registration.event_id);
+    if (!event) throw registrationError(404, '找不到可取消的本人有效報名');
+    checkCancellationWindow(event, Date.now());
+    registration.status = 'cancelled';
+    return registrationData(registration);
+  }
+
+  const client = await activePool.connect();
+  try {
+    await client.query('BEGIN');
+    const event = (await client.query(
+      `SELECT e.starts_at
+       FROM registrations AS r JOIN events AS e ON r.event_id = e.id
+       WHERE r.id = $1 AND r.user_id = $2 AND r.status = 'registered'
+       FOR SHARE OF e FOR NO KEY UPDATE OF r`,
+      [safeRegistrationId, safeUserId]
+    )).rows[0];
+    if (!event) throw registrationError(404, '找不到可取消的本人有效報名');
+    checkCancellationWindow(event, Date.now());
+
+    const result = await client.query(
+      `UPDATE registrations SET status = 'cancelled' WHERE id = $1
+       RETURNING id, user_id, event_id, status, registered_at`,
+      [safeRegistrationId]
+    );
+    await client.query('COMMIT');
+    return registrationData(result.rows[0]);
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function getMyRegistrations(userId, customPool = null) {
+  const safeUserId = positiveInteger(userId, '使用者編號');
+  const activePool = customPool || pool;
+  const isMockMode = process.env.USE_MOCK_DB === 'true' || activePool.isMock;
+
+  if (isMockMode) {
+    const list = mockRegistrations.filter(r => r.user_id === safeUserId);
     return { data: list };
   }
 
@@ -103,7 +291,7 @@ async function getMyRegistrations(userId, customPool = null) {
      JOIN events AS e ON r.event_id = e.id
      WHERE r.user_id = $1
      ORDER BY r.registered_at DESC, r.id DESC`,
-    [userId]
+    [safeUserId]
   );
 
   return {
@@ -214,6 +402,9 @@ async function closeDatabase() {
 }
 
 module.exports = {
+  registerForEvent,
+  cancelMyRegistration,
+  getCurrentUser,
   getMyRegistrations,
   getEventRegistrations,
   getManagedEvents,

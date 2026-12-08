@@ -201,9 +201,13 @@ async function createEvent(data, currentUser, customPool = null) {
 
   try {
     const result = await activePool.query(
+      // 以資料庫目前角色為準（US-06 撤權後舊 Token 立即失效），負責人為登入建立者
       `INSERT INTO events (title, description, location, starts_at, ends_at, manager_id,
          registration_opens_at, registration_closes_at, is_published, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+       SELECT $1, $2, $3, $4, $5, users.id, $7, $8, $9, NOW()
+       FROM users
+       WHERE users.id = $6
+         AND users.role IN ('admin', 'event_manager')
        RETURNING ${EVENT_COLUMNS}, manager_id`,
       [
         validated.title,
@@ -217,6 +221,13 @@ async function createEvent(data, currentUser, customPool = null) {
         validated.is_published
       ]
     );
+
+    if (result.rows.length === 0) {
+      const error = new Error('權限不足，僅管理員或活動管理者可建立活動');
+      error.statusCode = 403;
+      throw error;
+    }
+
     return toEvent(result.rows[0]);
   } catch (dbError) {
     throw wrapDbError(dbError);

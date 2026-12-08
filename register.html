@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="使用校園 Email 註冊海大活動報名系統。">
+  <title>註冊｜海大活動報名系統</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="account.css">
+  <script src="api-config.js" defer></script>
+  <script src="auth-session.js" defer></script>
+  <script src="account.js" defer></script>
+</head>
+<body data-account-page="register">
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html" aria-label="海大活動報名系統首頁"><span class="brand-mark" aria-hidden="true">海</span><span>海大活動報名系統<small>NTOU CAMPUS EVENTS</small></span></a>
+      <nav aria-label="主要導覽"><a href="index.html">活動探索</a></nav>
+    </div>
+  </header>
+
+  <main id="main" class="account-main">
+    <section class="account-card" aria-labelledby="page-title">
+      <p class="eyebrow">CREATE ACCOUNT</p>
+      <h1 id="page-title">註冊帳號</h1>
+      <p class="account-lead">請使用學校核發的校園 Email。註冊後須透過驗證連結完成驗證，才能報名活動。</p>
+
+      <form id="register-form" class="account-form" novalidate>
+        <div class="account-field">
+          <label for="name">姓名 <span class="required" aria-hidden="true">*</span></label>
+          <input id="name" name="name" type="text" maxlength="100" autocomplete="name" required aria-describedby="name-error">
+          <p id="name-error" class="account-error"></p>
+        </div>
+        <div class="account-field">
+          <label for="email">校園 Email <span class="required" aria-hidden="true">*</span></label>
+          <input id="email" name="email" type="email" maxlength="100" autocomplete="email" required aria-describedby="email-hint email-error">
+          <p id="email-hint" class="account-hint">例如學校核發的 @mail.ntou.edu.tw 信箱。</p>
+          <p id="email-error" class="account-error"></p>
+        </div>
+        <div class="account-field">
+          <label for="password">密碼 <span class="required" aria-hidden="true">*</span></label>
+          <input id="password" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required aria-describedby="password-hint password-error">
+          <p id="password-hint" class="account-hint">8–128 個字元。</p>
+          <p id="password-error" class="account-error"></p>
+        </div>
+        <div class="account-field">
+          <label for="password-confirm">確認密碼 <span class="required" aria-hidden="true">*</span></label>
+          <input id="password-confirm" name="password_confirm" type="password" autocomplete="new-password" required aria-describedby="password-confirm-error">
+          <p id="password-confirm-error" class="account-error"></p>
+        </div>
+        <div class="account-field">
+          <label for="campus_identity">校園身分 <span class="required" aria-hidden="true">*</span></label>
+          <select id="campus_identity" name="campus_identity" required aria-describedby="campus_identity-error">
+            <option value="">請選擇</option>
+            <option value="student">學生</option>
+            <option value="teacher">教師</option>
+            <option value="staff">行政人員</option>
+          </select>
+          <p id="campus_identity-error" class="account-error"></p>
+        </div>
+        <div class="account-field">
+          <label for="gender">性別（選填）</label>
+          <select id="gender" name="gender">
+            <option value="">不提供</option>
+            <option value="男">男</option>
+            <option value="女">女</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <button class="button" type="submit">建立帳號</button>
+      </form>
+      <p id="form-status" class="account-status" role="status" aria-live="polite"></p>
+
+      <p class="account-links">
+        <span>已經有帳號？<a href="login.html">登入</a></span>
+      </p>
+    </section>
+  </main>
+
+  <footer><a class="footer-brand" href="index.html">海大活動報名系統</a><p>國立臺灣海洋大學 · 校園活動探索</p><span>學生專案 · 非官方網站</span></footer>
+</body>
+</html>
