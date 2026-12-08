@@ -87,12 +87,21 @@
           <p class="status-line">
             活動狀態：<span id="event-status-text" class="status-tag">報名開放中</span>
           </p>
-          <button id="register-btn" class="button" type="button">報名活動</button>
+          <div class="action-buttons" style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+            <button id="add-calendar-btn" class="button button-outline" type="button" hidden>
+              加入 Google 日曆 ↗
+            </button>
+            <button id="register-btn" class="button" type="button">報名活動</button>
+          </div>
         </div>
 
+        <!-- 報名結果提示區 -->
         <div id="status-message-box" class="status-message-box" role="status" aria-live="polite">
           請確認活動資訊後，點擊「報名活動」進行報名。
         </div>
+
+        <!-- Google 日曆操作結果提示區（獨立隔離，不影響報名狀態） -->
+        <div id="calendar-message-box" class="status-message-box" role="status" aria-live="polite" hidden></div>
       </section>
     </article>
   </main>

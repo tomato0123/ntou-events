@@ -49,6 +49,9 @@
   const dialog = document.querySelector('#event-dialog');
   const closeDialogBtn = document.querySelector('#close-dialog');
 
+  const addCalendarBtn = document.querySelector('#add-calendar-btn');
+  const calendarMessageBox = document.querySelector('#calendar-message-box');
+
   function openAccountDialog() {
     if (!dialog) return;
     const catEl = document.querySelector('#dialog-category');
@@ -104,6 +107,69 @@
     minute: '2-digit',
     hour12: false
   });
+
+  // ===== Google Calendar 整合（UI-08）=====
+  function toGoogleCalendarUtc(isoString) {
+    const date = new Date(isoString);
+    if (!Number.isFinite(date.getTime())) return null;
+    // 轉換為 YYYYMMDDTHHMMSSZ 格式（移除 -、: 與毫秒）
+    return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  }
+
+  function buildGoogleCalendarUrl(event) {
+    const startUtc = toGoogleCalendarUtc(event.starts_at);
+    const endUtc = toGoogleCalendarUtc(event.ends_at);
+    if (!startUtc || !endUtc) {
+      throw new Error('活動起訖時間格式不完整，無法建立日曆行程');
+    }
+
+    const url = new URL('https://calendar.google.com/calendar/render');
+    url.searchParams.set('action', 'TEMPLATE');
+    url.searchParams.set('text', event.title || '海大校園活動');
+    url.searchParams.set('dates', `${startUtc}/${endUtc}`);
+    if (event.location) {
+      url.searchParams.set('location', event.location);
+    }
+
+    const detailLines = [];
+    if (event.organizer) detailLines.push(`主辦單位：${event.organizer}`);
+    if (event.description) detailLines.push(event.description);
+    detailLines.push(`活動頁面：${window.location.href}`);
+    url.searchParams.set('details', detailLines.join('\n\n'));
+
+    return url.toString();
+  }
+
+  function setCalendarMessage(type, text) {
+    if (!calendarMessageBox) return;
+    calendarMessageBox.hidden = !text;
+    calendarMessageBox.className = `status-message-box${type ? ` ${type}` : ''}`;
+    calendarMessageBox.textContent = text;
+  }
+
+  function setupGoogleCalendarAction(event) {
+    if (!addCalendarBtn) return;
+    setCalendarMessage('', '');
+    addCalendarBtn.hidden = false;
+    addCalendarBtn.disabled = false;
+
+    addCalendarBtn.onclick = () => {
+      try {
+        const calendarUrl = buildGoogleCalendarUrl(event);
+        const popup = window.open(calendarUrl, '_blank', 'noopener,noreferrer');
+
+        if (!popup) {
+          // 瀏覽器阻擋彈出視窗時的友善提示與備用連結
+          setCalendarMessage('error', '瀏覽器已阻擋新分頁，請允許彈出視窗後再試一次。');
+          return;
+        }
+        setCalendarMessage('success', '已開啟 Google 日曆新增視窗，請於新分頁確認並儲存行程。');
+      } catch (err) {
+        console.error('Google 日曆整合失敗：', err);
+        setCalendarMessage('error', `無法加入 Google 日曆：${err.message}（不影響活動報名）`);
+      }
+    };
+  }
 
   function formatRange(startIso, endIso) {
     const start = new Date(startIso);
@@ -208,6 +274,8 @@
         setMessage('error', `報名失敗：${err.message}`);
       }
     };
+    
+    setupGoogleCalendarAction(event);
 
     loadingEl.hidden = true;
     detailBox.hidden = false;
