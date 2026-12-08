@@ -7,6 +7,7 @@
  */
 
 process.env.USE_MOCK_DB = 'true'; // 啟用測試模式 (亦可相容真實資料庫)
+process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
 
 const app = require('./index');
 const { generateToken } = require('./auth-middleware');
@@ -16,6 +17,7 @@ const {
   getAllEvents,
   mockEvents
 } = require('./event-service');
+const { mockUsers } = require('./registration-service');
 
 // 合法報名期間 (早於下方所有測試活動的開始時間)
 const REG = {
@@ -239,12 +241,16 @@ async function runApiHttpTests() {
   console.log('第二階段：Express HTTP API 規格整合測試');
   console.log('========================================');
 
+  mockUsers.length = 0;
+  mockUsers.push({ ...adminUser }, { ...managerUser }, { ...normalUser });
+
   // 在動態連接埠啟動測試伺服器
   const server = app.listen(0);
   const port = server.address().port;
   const baseUrl = `http://127.0.0.1:${port}/api`;
 
   const adminToken = generateToken(adminUser);
+  const managerToken = generateToken(managerUser);
   const normalUserToken = generateToken(normalUser);
 
   try {
@@ -409,8 +415,9 @@ async function runApiHttpTests() {
     // API 測試 5：活動負責人（BFR-06）— 管理者只能修改自己負責的活動
     console.log('\n--- API 測試 5：修改活動的負責人限制 ---');
     assert(createBody.data.manager_id === adminUser.id, '建立活動時負責人為登入建立者');
-    const managerToken = generateToken(managerUser);
-    const otherManagerToken = generateToken({ id: 51, name: '其他管理者', email: 'manager2@ntou.edu.tw', role: 'event_manager' });
+    const otherManager = { id: 51, name: '其他管理者', email: 'manager2@ntou.edu.tw', role: 'event_manager' };
+    mockUsers.push({ ...otherManager });
+    const otherManagerToken = generateToken(otherManager);
 
     const ownRes = await fetch(`${baseUrl}/events`, {
       method: 'POST',
@@ -437,8 +444,29 @@ async function runApiHttpTests() {
     const nullOwnerByAdmin = await put(777, putBody, adminToken);
     assert(nullOwnerByAdmin.status === 200, '尚未指定負責人的舊活動，系統管理員可修改');
 
+    // API 測試 6：撤銷活動管理者後，舊 Token 不得建立活動。
+    console.log('\n--- API 測試 4：撤權後舊 Token 立即失效 ---');
+    mockUsers.find(user => user.id === managerUser.id).role = 'user';
+    const revokedReq = await fetch(`${baseUrl}/events`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${managerToken}`
+      },
+      body: JSON.stringify({
+        title: '撤權後不應建立',
+        description: '舊 Token 不得沿用活動管理者權限',
+        location: '測試教室',
+        starts_at: '2026-12-02T13:30:00Z',
+        ends_at: '2026-12-02T16:30:00Z'
+      })
+    });
+    assert(revokedReq.status === 403, '撤權後持舊 Token 建立活動回傳 403 Forbidden');
+    assert((await revokedReq.json()).error?.includes('權限不足'), '撤權後回傳權限不足錯誤');
+
   } finally {
     server.close();
+    mockUsers.length = 0;
   }
 }
 

@@ -229,7 +229,7 @@ dialog.addEventListener('click', event => {
 });
 
 document.querySelectorAll('[data-account]').forEach(button => button.addEventListener('click', () => {
-  openDialog('帳號服務', '登入與我的報名', element('p', 'dialog-description', '登入與報名功能將在後續階段開放。'));
+  openDialog('帳號服務', '我的報名', element('p', 'dialog-description', '「我的報名」頁面（UI-04）尚未開放；登入與註冊請使用右上角的帳號選項。'));
 }));
 
 window.addEventListener('popstate', readUrl);
