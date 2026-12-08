@@ -17,7 +17,7 @@
 
 | API | 成功 | 錯誤 |
 | --- | --- | --- |
-| `POST /api/auth/register` `{name,email,password,campus_identity,gender?}` | 201 `{message, data:User, verification_email:{status:"sent"\|"failed"}}` | 400 欄位／非校園網域、409 Email 已註冊、503 未設定允許網域 |
+| `POST /api/auth/register` `{name,email,password,campus_identity,gender?}` | 201 `{message, data:User, verification_email:{status:"console"\|"sent"\|"failed"}}` | 400 欄位／非校園網域、409 Email 已註冊、503 未設定允許網域 |
 | `POST /api/auth/login` `{email,password}` | 200 `{message, token, user}` | 400 缺欄位、401 帳號或密碼錯誤（不區分帳號不存在） |
 | `POST /api/auth/verify-email` `{token}` | 200 `{message}` | 400 無效、409 已使用、410 已過期 |
 | `POST /api/auth/resend-verification` `{email}` | 202 泛化訊息（帳號不存在或已驗證也相同） | 400、429（`Retry-After`；60 秒冷卻、每小時 5 封）、503 寄送失敗 |
@@ -25,6 +25,8 @@
 | `PATCH /api/users/me` `{name?,campus_identity?,gender?}` | 200 `{message, data:User}` | 400（含嘗試變更 id／role／email）、401 |
 
 User：`id, name, email, role, campus_identity, gender, email_verified, email_verified_at`，不含 `password_hash`。Email 一律去空白並轉小寫，比對不分大小寫。
+
+`verification_email.status` 為 `console` 時，註冊與重寄畫面會提示到後端主控台查看驗證連結。`sent` 代表已送出，`failed` 代表寄送失敗但帳號已建立。重寄提示依寄送模式回傳，未註冊與已驗證的 Email 也使用相同的 202 訊息。
 
 ## 資料庫
 
@@ -56,7 +58,7 @@ UPDATE users SET role = 'admin' WHERE email = 'your.name@mail.ntou.edu.tw';
 ## 頁面
 
 - `login.html`：登入後導回 `?return=` 指定的站內頁面（只允許本站 `.html`）。
-- `register.html`：前端檢查必填、密碼 8–128 字元與確認一致；成功後提示收信並提供重寄入口。
+- `register.html`：前端檢查必填、密碼 8–128 字元與確認一致；成功後顯示驗證連結取得方式，並提供重寄入口。
 - `verify-email.html`：從信件 `#token=` 進入時，立即從網址移除驗證碼，按「確認驗證」才送出；另提供重寄表單。
 - `account-nav.js`：各頁共用頁首帳號區，向 `GET /api/users/me` 取得目前使用者；`data-requires-role` 的連結（活動管理、權限管理）依目前角色顯示。
 - 活動建立頁（UI-05）與權限管理頁（UI-07）改向 `/api/users/me` 取得**目前角色**，不再依 Token 內的舊角色判斷，授權／撤權不需重新登入即生效。UI-05 原型登入表單已移除，改為前往登入頁。

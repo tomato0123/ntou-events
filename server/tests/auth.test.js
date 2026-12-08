@@ -7,8 +7,9 @@ const { once } = require('node:events');
 process.env.USE_MOCK_DB = 'true';
 process.env.ALLOWED_CAMPUS_EMAIL_DOMAINS = 'mail.ntou.edu.tw,ntou.edu.tw';
 process.env.PUBLIC_APP_URL = 'http://127.0.0.1:8000';
+process.env.MAIL_TRANSPORT = 'console';
 const app = require('../index');
-const { hashPassword, verifyPassword, mockVerificationTokens } = require('../auth-service');
+const { hashPassword, verifyPassword, verifyEmail, mockVerificationTokens } = require('../auth-service');
 const { sentMails } = require('../mail-adapter');
 const { mockUsers, mockRegistrations } = require('../registration-service');
 const { mockEvents } = require('../event-service');
@@ -55,11 +56,13 @@ test('密碼以 scrypt 加鹽雜湊保存，可驗證且每次雜湊不同', asy
   assert.equal(await verifyPassword('wrong-password', a), false);
 });
 
-test('註冊：校園 Email 建立一般使用者並寄出驗證信，不回傳密碼雜湊', async () => {
+test('註冊：校園 Email 建立一般使用者並提示到主控台查看驗證連結', async () => {
   const res = await post('/auth/register', { ...student, role: 'admin' });
   assert.equal(res.status, 201);
   const body = await res.json();
-  assert.equal(body.verification_email.status, 'sent');
+  assert.equal(body.verification_email.status, 'console');
+  assert.match(body.message, /請到後端主控台查看驗證連結/);
+  assert.doesNotMatch(body.message, /已寄/);
   assert.equal(body.data.role, 'user', '不可透過註冊取得管理權限');
   assert.equal(body.data.email, 'ming@mail.ntou.edu.tw', 'Email 去空白並轉小寫');
   assert.equal(body.data.email_verified, false);
@@ -147,6 +150,24 @@ test('驗證連結：無效 400、已使用 409、過期 410', async () => {
   assert.equal((await post('/auth/verify-email', { token: lastLinkToken() })).status, 410);
 });
 
+test('PostgreSQL 驗證先鎖帳號，再重新檢查驗證碼是否已被重寄作廢', async () => {
+  const calls = [];
+  const client = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes('FOR UPDATE OF u')) return { rows: [{ id: 7 }] };
+      if (sql.includes('AS expired')) return { rows: [{ id: 1, used_at: null, expired: true }] };
+    },
+    release() { calls.push({ sql: 'RELEASE' }); }
+  };
+
+  await assert.rejects(verifyEmail('A'.repeat(43), { connect: async () => client }), { statusCode: 410 });
+  assert.deepEqual(calls.map(({ sql }) => sql.split(/\s/)[0]), ['BEGIN', 'SELECT', 'SELECT', 'ROLLBACK', 'RELEASE']);
+  assert.match(calls[1].sql, /FOR UPDATE OF u/);
+  assert.match(calls[2].sql, /AS expired[\s\S]*FOR UPDATE$/);
+  assert.equal(calls[2].params[1], 7);
+});
+
 test('重寄驗證信：60 秒冷卻、舊連結作廢、帳號不存在也回傳相同訊息', async () => {
   await post('/auth/register', student);
   const oldToken = lastLinkToken();
@@ -158,13 +179,19 @@ test('重寄驗證信：60 秒冷卻、舊連結作廢、帳號不存在也回�
   mockVerificationTokens.forEach(item => { item.created_at -= 61 * 1000; });
   const resent = await post('/auth/resend-verification', { email: student.email });
   assert.equal(resent.status, 202);
+  const resentBody = await resent.json();
+  assert.match(resentBody.message, /請到後端主控台查看驗證連結/);
+  assert.doesNotMatch(resentBody.message, /已寄/);
   assert.equal(sentMails.length, 2);
   assert.equal((await post('/auth/verify-email', { token: oldToken })).status, 410, '舊連結作廢');
   assert.equal((await post('/auth/verify-email', { token: lastLinkToken() })).status, 200);
 
   const unknown = await post('/auth/resend-verification', { email: 'nobody@mail.ntou.edu.tw' });
   assert.equal(unknown.status, 202);
-  assert.equal((await unknown.json()).message, (await resent.json()).message);
+  assert.deepEqual(await unknown.json(), resentBody);
+  const alreadyVerified = await post('/auth/resend-verification', { email: student.email });
+  assert.equal(alreadyVerified.status, 202);
+  assert.deepEqual(await alreadyVerified.json(), resentBody);
   assert.equal(sentMails.length, 2, '不存在或已驗證的帳號不寄信');
 });
 

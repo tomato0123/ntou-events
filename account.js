@@ -132,14 +132,12 @@
       try {
         const result = await post('/auth/register', data);
         form.hidden = true;
-        const sent = result.verification_email?.status === 'sent';
-        setStatus(status, sent ? 'success' : 'info', sent
-          ? `帳號已建立！驗證信已寄到 ${result.data.email}，請開啟信中的連結完成驗證，再登入報名活動。`
-          : `帳號已建立，但驗證信寄送失敗。請稍後到「重新寄送驗證信」再試一次。`);
+        const delivery = result.verification_email?.status;
+        setStatus(status, delivery === 'failed' ? 'info' : 'success', result.message);
         const links = document.querySelector('.account-links');
         const resend = document.createElement('a');
         resend.href = `verify-email.html?email=${encodeURIComponent(result.data.email)}`;
-        resend.textContent = '沒收到驗證信？';
+        resend.textContent = delivery === 'console' ? '重新取得驗證連結' : '沒收到驗證信？';
         const login = document.createElement('a');
         login.href = 'login.html';
         login.textContent = '前往登入';
@@ -209,10 +207,10 @@
         return;
       }
       busy(resendForm, true);
-      setStatus(resendStatus, 'loading', '寄送中…');
+      setStatus(resendStatus, 'loading', '正在處理重寄請求…');
       try {
         const result = await post('/auth/resend-verification', { email });
-        setStatus(resendStatus, 'success', `${result.message}請使用最新一封信中的連結。`);
+        setStatus(resendStatus, 'success', result.message);
       } catch (error) {
         setStatus(resendStatus, 'error', error.status === 429 && error.retryAfter
           ? `${error.message}（約 ${error.retryAfter} 秒後可再試）`

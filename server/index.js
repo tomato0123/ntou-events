@@ -81,10 +81,13 @@ function authRoute(handler, successStatus, failureMessage) {
 // 1.1 使用者註冊（role 固定為 user；須使用校園 Email；寄送驗證信）
 app.post('/api/auth/register', authRoute(async req => {
   const result = await registerAccount(req.body || {});
+  const messages = {
+    sent: `帳號已建立！驗證信已寄到 ${result.user.email}，請開啟信中的連結完成驗證，再登入報名活動。`,
+    console: '帳號已建立。開發模式，請到後端主控台查看驗證連結。',
+    failed: '帳號已建立，但驗證信寄送失敗。請稍後到「重新寄送驗證信」再試一次。'
+  };
   return {
-    message: result.verification_email.status === 'sent'
-      ? '註冊成功，請至校園信箱點選驗證連結'
-      : '註冊成功，但驗證信寄送失敗，請稍後重新寄送驗證信',
+    message: messages[result.verification_email.status],
     data: result.user,
     verification_email: result.verification_email
   };
