@@ -52,7 +52,7 @@ tags: [軟體工程, API規格, NTOU]
 | **Events** | `DELETE` | `/api/events/{id}` | 刪除活動 | `admin` / `event_manager` |
 | **Registrations** | `POST` | `/api/events/{id}/register` | 報名指定活動 | 登入者 (所有角色) |
 | **Registrations** | `GET` | `/api/users/me/registrations` | 查看自己的報名紀錄 (US-05) | 登入者 (所有角色) |
-| **Registrations** | `PATCH` | `/api/registrations/{id}/cancel` | 取消報名 | 報名者本人 / `admin` |
+| **Registrations** | `DELETE` | `/api/users/me/registrations/{id}` | 取消本人報名 | 僅限報名者本人 |
 | **Registrations** | `GET` | `/api/events/{id}/registrations` | 查看活動報名名單 | `admin` / `event_manager` |
 
 ---
@@ -458,20 +458,19 @@ tags: [軟體工程, API規格, NTOU]
 
 ---
 
-#### 3.3 取消報名
-- **Endpoint**：`PATCH /api/registrations/{id}/cancel`
-- **權限需求**：需帶 Bearer Token（僅限紀錄本人或 `admin` 操作）
-- **Path Parameter**：`id` (INTEGER) - 報名紀錄編號 (`registrations.id`)
-- **後端規則**：
-  - 將目標紀錄的 `status` 更新為 `'cancelled'`，**不可刪除資料列**。
-  - 若目標紀錄原本狀態即為 `'cancelled'`，回傳 `400 Bad Request`。
+#### 3.3 取消本人報名（US-04）
+- **端點** `DELETE /api/users/me/registrations/{id}`
+- **權限** 需帶 Bearer Token。後端以 Token 的使用者編號查核報名歸屬，只有報名者本人可取消。
+- **路徑參數** `id` 為報名紀錄編號（`registrations.id`），須為正整數。
+- 活動開始前，使用者可取消自己仍為 `registered` 的報名，即使報名期間已截止。
+- 取消成功後將 `status` 更新為 `cancelled`，並保留原報名紀錄。
 
-**Request Body**：無需傳送
+此請求無需傳送 Request Body。
 
 **Response `200 OK`**
 ```json
 {
-  "message": "已取消報名",
+  "message": "取消報名成功",
   "data": {
     "id": 5002,
     "user_id": 1,
@@ -483,10 +482,11 @@ tags: [軟體工程, API規格, NTOU]
 ```
 
 :::warning
-**常見錯誤：**
-- `400 Bad Request`：`{"error": "該報名紀錄已處於取消狀態"}`
-- `403 Forbidden`：`{"error": "無權限取消他人的報名紀錄"}`
-- `404 Not Found`：`{"error": "找不到該筆報名紀錄"}`
+**常見錯誤**
+- `400 Bad Request` 表示報名紀錄編號無效。
+- `401 Unauthorized` 表示缺少有效的 Bearer Token。
+- `404 Not Found` 表示報名紀錄不存在、已取消或屬於其他使用者。
+- `409 Conflict` 表示活動已開始，原報名狀態維持有效。
 :::
 
 ---
