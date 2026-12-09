@@ -178,6 +178,17 @@ function renderDialog(event) {
   ];
   // 主辦單位目前資料庫沒有欄位，有資料時才顯示
   if (event.organizer) rows.push(['主辦單位', event.organizer]);
+  // US-11 名額：null 為不限；額滿時提示仍可報名候補
+  if (event.capacity == null) {
+    rows.push(['活動名額', '不限名額']);
+  } else if (Number.isInteger(event.registered_count)) {
+    const remaining = event.remaining_spots ?? Math.max(0, event.capacity - event.registered_count);
+    rows.push(['活動名額', remaining > 0
+      ? `${event.capacity} 人（剩餘 ${remaining} 名）`
+      : `${event.capacity} 人（已額滿，目前候補 ${event.waitlist_count ?? 0} 人，報名將列入候補）`]);
+  } else {
+    rows.push(['活動名額', `${event.capacity} 人`]);
+  }
 
   for (const [label, value] of rows) {
     info.append(element('dt', '', label), element('dd', '', value));

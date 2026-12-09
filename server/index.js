@@ -316,7 +316,11 @@ function createRegisterForEventHandler(register = registerForEvent) {
   return async (req, res) => {
     try {
       const data = await register(req.user.id, req.params.id);
-      res.status(201).json({ message: '報名成功', data });
+      // US-11：名額已滿時建立候補紀錄，同樣回 201，以 status 區分
+      const message = data.status === 'waitlisted'
+        ? `活動名額已滿，已加入候補名單（第 ${data.waitlist_position} 順位）`
+        : '報名成功';
+      res.status(201).json({ message, data });
     } catch (error) {
       const status = error.statusCode || 500;
       if (status >= 500) console.error('活動報名失敗：', error.message);
@@ -331,7 +335,7 @@ function createCancelRegistrationHandler(cancel = cancelMyRegistration) {
   return async (req, res) => {
     try {
       const data = await cancel(req.user.id, req.params.id);
-      res.json({ message: '取消報名成功', data });
+      res.json({ message: data.previous_status === 'waitlisted' ? '已取消候補' : '取消報名成功', data });
     } catch (error) {
       const status = error.statusCode || 500;
       if (status >= 500) console.error('取消報名失敗：', error.message);
