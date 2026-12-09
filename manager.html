@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="查看您有權管理的活動報名名單。">
+  <meta name="description" content="查看活動報名名單，並在活動結束後登記出席狀態。">
   <title>報名名單｜海大活動報名系統</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="manager.css">
@@ -22,7 +22,7 @@
     <button class="button button-small" id="sign-out" hidden>登出</button>
   </div></header>
   <main id="main" class="manager-main">
-    <div class="manager-heading"><div><p class="eyebrow">EVENT MANAGEMENT</p><h1>活動報名名單</h1><p class="manager-intro">掌握報名狀況，為每一次相聚做好準備。</p></div><div class="manager-actions"><a class="button button-small" href="event-form.html">建立／編輯活動</a><span class="read-only-label">名單查閱</span></div></div>
+    <div class="manager-heading"><div><p class="eyebrow">EVENT MANAGEMENT</p><h1>活動報名名單</h1></div><div class="manager-actions"><a class="button button-small" href="event-form.html">建立／編輯活動</a></div></div>
     <section class="manager-panel" aria-label="選擇活動與報名狀態">
       <div class="manager-controls">
         <div class="control-field event-field"><label for="managed-event">選擇活動</label><select id="managed-event" disabled><option value="">請先登入</option></select></div>
@@ -37,9 +37,10 @@
       <div id="roster-message" class="roster-message" role="status" aria-live="polite"></div>
       <button id="retry-roster" class="button button-outline" hidden>重試</button>
       <div id="roster-results" hidden>
+        <p class="manager-hint" id="attendance-hint" hidden>活動結束後可登記出席。屆時請重新整理名單。</p>
         <p class="table-hint" id="table-hint">依報名時間排序 · 小螢幕可左右捲動表格</p>
         <div class="roster-table-wrap" tabindex="0" role="region" aria-label="活動報名名單表格" aria-describedby="table-hint">
-          <table class="roster-table"><caption class="sr-only" id="roster-caption">活動報名名單</caption><thead><tr><th scope="col">報名編號</th><th scope="col">姓名</th><th scope="col">Email</th><th scope="col">校園身分</th><th scope="col">性別</th><th scope="col">報名狀態</th><th scope="col">報名時間</th></tr></thead><tbody id="roster-body"></tbody></table>
+          <table class="roster-table"><caption class="sr-only" id="roster-caption">活動報名名單</caption><thead><tr><th scope="col">報名編號</th><th scope="col">姓名</th><th scope="col">Email</th><th scope="col">校園身分</th><th scope="col">性別</th><th scope="col">報名狀態</th><th scope="col">報名時間</th><th scope="col">出席狀態</th></tr></thead><tbody id="roster-body"></tbody></table>
         </div>
       </div>
     </section>

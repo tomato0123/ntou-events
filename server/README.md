@@ -165,12 +165,17 @@ Content-Type: application/json
 psql -X -v ON_ERROR_STOP=1 `
   -f database/add_auth_email_verification.sql `
   -f database/add_registrations_one_active.sql `
-  -f database/add_role_change_logs.sql
+  -f database/add_role_change_logs.sql `
+  -f database/add_registration_attendance.sql
 ```
 
 若遷移因正規化後的 Email 或有效報名重複而停止，先確認要保留的資料，再重跑。各腳本可重複執行。新建空白資料庫使用 `database/schema.sql`。
 
 換發至少 32 字元的隨機 `JWT_SECRET`，更新共用環境的每個後端實例後啟動新版。原型 Token 缺少新版的簽發者欄位，應在 `GET /api/users/me` 收到 `401`。使用正式測試帳密重新登入後，應能讀取本人資料，再以管理員驗證權限管理畫面。
+
+## US-10 出席紀錄管理
+
+活動結束後可在 `manager.html` 為正式報名者登記出席或缺席。已在使用正式登入的既有資料庫，部署含 US-10 的後端前只需套用 [`add_registration_attendance.sql`](../database/add_registration_attendance.sql)。操作規則與 API 見 [US-10 出席紀錄管理](../docs/us-10.md)。
 
 ## UI-07：使用者權限管理
 

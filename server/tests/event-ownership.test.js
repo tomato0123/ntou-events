@@ -76,7 +76,7 @@ for (const scenario of [
     } };
     if (scenario.status === 200) {
       const result = await getEventRegistrations(101, scenario.user, database);
-      assert.deepEqual(result, { event_id: 101, total_count: 0, data: [] });
+      assert.deepEqual(result, { event_id: 101, attendance_open: false, total_count: 0, data: [] });
       assert.equal(rosterQueries, 1);
     } else {
       await assert.rejects(getEventRegistrations(101, scenario.user, database), { statusCode: scenario.status });
@@ -150,8 +150,8 @@ test('HTTP：建立者綁定及不同角色／舊活動／不存在活動的歸�
   }
   mockRegistrations.push({ id: 2, event_id: event.id, user_id: 40, status: 'cancelled' });
   const filtered = await fetch(`${base}/events/${event.id}/registrations?status=cancelled`, { headers: headers(owner) });
-  assert.deepEqual(await filtered.json(), { event_id: event.id, total_count: 1, data: [{
-    registration_id: 2, status: 'cancelled', registered_at: null,
+  assert.deepEqual(await filtered.json(), { event_id: event.id, attendance_open: false, total_count: 1, data: [{
+    registration_id: 2, status: 'cancelled', registered_at: null, attendance_status: null,
     user: { id: 40, name: null, email: null, campus_identity: null, gender: null }
   }] });
 });
@@ -199,7 +199,8 @@ test('SQL 名單格式、個資白名單及 status 參數化', async () => {
         campus_identity: 'student', gender: null, password_hash: 'must-not-leak' }] };
     } };
     assert.deepEqual(await getEventRegistrations(101, admin, db, status), {
-      event_id: 101, total_count: 1, data: [{ registration_id: 5, status: status ?? 'registered',
+      event_id: 101, attendance_open: false, total_count: 1, data: [{
+        registration_id: 5, status: status ?? 'registered', attendance_status: null,
         registered_at: '2030-01-01T00:00:00.000Z', user: { id: 1, name: '測試',
           email: 'test@example.test', campus_identity: 'student', gender: null } }]
     });

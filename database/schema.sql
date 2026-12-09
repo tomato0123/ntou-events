@@ -56,6 +56,7 @@ CREATE TABLE public.registrations (
     user_id INTEGER NOT NULL,
     event_id INTEGER NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'registered',
+    attendance_status VARCHAR(20),
     registered_at TIMESTAMP WITH TIME ZONE NOT NULL
         DEFAULT CURRENT_TIMESTAMP,
 
@@ -64,7 +65,9 @@ CREATE TABLE public.registrations (
     CONSTRAINT registrations_event_id_fkey
         FOREIGN KEY (event_id) REFERENCES public.events (id),
     CONSTRAINT registrations_status_check
-        CHECK (status IN ('registered', 'cancelled'))
+        CHECK (status IN ('registered', 'cancelled')),
+    CONSTRAINT registrations_attendance_status_check
+        CHECK (attendance_status IN ('present', 'absent'))
 );
 
 -- 同一使用者在同一活動最多只能有一筆有效報名。
@@ -72,6 +75,21 @@ CREATE TABLE public.registrations (
 CREATE UNIQUE INDEX registrations_one_active
     ON public.registrations (user_id, event_id)
     WHERE status = 'registered';
+
+-- US-10／NFR-08：首次登記與後續修改皆保留操作者、報名編號、狀態及時間。
+CREATE TABLE public.attendance_change_logs (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    registration_id INTEGER NOT NULL REFERENCES public.registrations (id),
+    operator_id INTEGER NOT NULL REFERENCES public.users (id),
+    old_status VARCHAR(20) CHECK (old_status IN ('present', 'absent')),
+    new_status VARCHAR(20) NOT NULL CHECK (new_status IN ('present', 'absent')),
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT attendance_change_logs_status_changed
+        CHECK (old_status IS DISTINCT FROM new_status)
+);
+
+CREATE INDEX attendance_change_logs_registration_history
+    ON public.attendance_change_logs (registration_id, id DESC);
 
 -- 權限異動紀錄（BFR-05、NFR-08）：保存操作者、變更對象、變更前後角色及時間。
 -- 只新增不修改；角色變更與紀錄在同一條 SQL 陳述式內寫入。
