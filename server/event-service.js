@@ -1,4 +1,10 @@
 const { Pool } = require('pg');
+const {
+  describeEventChanges,
+  buildEventUpdateNotice,
+  notifyRegistrants,
+  notifyRegistrantsMock
+} = require('./notification-service');
 
 const pool = new Pool({
   connectionTimeoutMillis: 5000
@@ -237,6 +243,8 @@ async function createEvent(data, currentUser, customPool = null) {
 /**
  * 修改活動資訊 (UI-05，API 2.4 PUT /api/events/{id})
  * 欄位同新增活動，整筆覆寫可編輯欄位。
+ * US-09：名稱、時間或地點有異動時，在同一交易內通知所有有效報名者。
+ * 回傳的活動另含 changed_fields（觸發通知的欄位）與 notified_count（通知人數）。
  */
 async function updateEvent(id, data, currentUser, customPool = null) {
   checkPermission(currentUser, '修改');
@@ -256,24 +264,37 @@ async function updateEvent(id, data, currentUser, customPool = null) {
     const target = mockEvents.find(e => String(e.id) === String(id));
     if (!target) throw notFound();
     checkOwnership(target, currentUser);
+    const before = { ...target };
     Object.assign(target, validated);
-    return { ...target };
+    const changes = describeEventChanges(before, target);
+    // 延後載入，避免與 registration-service 互相 require 造成循環相依
+    const { mockRegistrations } = require('./registration-service');
+    const notifiedCount = changes.length > 0
+      ? notifyRegistrantsMock(mockRegistrations, target.id, buildEventUpdateNotice(before, changes))
+      : 0;
+    return { ...target, changed_fields: changes.map(c => c.field), notified_count: notifiedCount };
   }
 
+  let client;
   try {
-    // 先確認活動存在與負責人，再更新（負責人欄位不允許經由此 API 變更）
-    const existing = await activePool.query(
-      'SELECT id, manager_id FROM events WHERE id = $1',
+    client = await activePool.connect();
+    await client.query('BEGIN');
+    // 鎖定活動並讀出修改前的資料：比對異動用，也讓同時進行的報名等待本次修改完成，
+    // 確保「修改前已報名的人」一定收到通知（負責人欄位不允許經由此 API 變更）
+    const existing = await client.query(
+      `SELECT id, manager_id, title, location, starts_at, ends_at
+       FROM events WHERE id = $1 FOR UPDATE`,
       [id]
     );
     if (existing.rows.length === 0) throw notFound();
-    checkOwnership(existing.rows[0], currentUser);
+    const before = existing.rows[0];
+    checkOwnership(before, currentUser);
 
-    const result = await activePool.query(
+    const result = await client.query(
       `UPDATE events
        SET title = $1, description = $2, location = $3, starts_at = $4, ends_at = $5,
-           registration_opens_at = $6, registration_closes_at = $7, is_published = $8
-       WHERE id = $9
+           registration_opens_at = $6, registration_closes_at = $7, is_published = $8, category = $9
+       WHERE id = $10
        RETURNING ${EVENT_COLUMNS}, manager_id`,
       [
         validated.title,
@@ -284,14 +305,31 @@ async function updateEvent(id, data, currentUser, customPool = null) {
         validated.registration_opens_at,
         validated.registration_closes_at,
         validated.is_published,
+        validated.category,
         id
       ]
     );
     if (result.rows.length === 0) throw notFound();
-    return toEvent(result.rows[0]);
+    const after = result.rows[0];
+
+    // US-09：比對核心欄位，有異動才通知；通知寫入失敗會連同活動修改一起復原
+    const changes = describeEventChanges(before, after);
+    const notifiedCount = changes.length > 0
+      ? await notifyRegistrants(client, id, buildEventUpdateNotice(before, changes))
+      : 0;
+
+    await client.query('COMMIT');
+    return {
+      ...toEvent(after),
+      changed_fields: changes.map(c => c.field),
+      notified_count: notifiedCount
+    };
   } catch (dbError) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     if (dbError.statusCode) throw dbError;
     throw wrapDbError(dbError);
+  } finally {
+    if (client) client.release();
   }
 }
 
