@@ -40,6 +40,7 @@
   const locationEl = document.querySelector('#event-location');
   const categoryEl = document.querySelector('#event-category');
   const regPeriodEl = document.querySelector('#event-reg-period');
+  const capacityEl = document.querySelector('#event-capacity');
   const descEl = document.querySelector('#event-description');
 
   const statusTextEl = document.querySelector('#event-status-text');
@@ -127,6 +128,18 @@
     return { text: '報名開放中', open: true };
   }
 
+  // US-11：capacity 為 null 代表不限名額；額滿後仍可報名，但會列入候補
+  function capacityInfo(event) {
+    if (event.capacity == null) return { text: '不限名額', full: false };
+    if (!Number.isInteger(event.registered_count)) return { text: `${event.capacity} 人`, full: false };
+    const remaining = event.remaining_spots ?? Math.max(0, event.capacity - event.registered_count);
+    if (remaining > 0) return { text: `${event.capacity} 人（剩餘 ${remaining} 名）`, full: false };
+    return {
+      text: `${event.capacity} 人（已額滿，目前候補 ${event.waitlist_count ?? 0} 人）`,
+      full: true
+    };
+  }
+
   function setMessage(type, text) {
     messageBox.className = `status-message-box${type ? ` ${type}` : ''}`;
     messageBox.textContent = text;
@@ -149,6 +162,10 @@
       regPeriodEl.textContent = '即日起至活動開始前';
     }
 
+    const capacity = capacityInfo(event);
+    if (capacityEl) capacityEl.textContent = capacity.text;
+    const joinText = capacity.full ? '加入候補' : '報名活動';
+
     descEl.textContent = event.description;
 
     statusTextEl.textContent = currentStatus.text;
@@ -164,12 +181,16 @@
       setMessage('', '【Mock 測試模式】目前使用前端假資料展示，可直接點擊「報名活動」測試成功訊息 UI！');
     } else if (!window.NtouSession?.getToken()) {
       registerBtn.disabled = false;
-      registerBtn.textContent = '報名活動';
-      setMessage('', '請先登入帳號以進行活動報名。');
+      registerBtn.textContent = joinText;
+      setMessage('', capacity.full
+        ? '此活動名額已滿，登入後報名將列入候補名單。'
+        : '請先登入帳號以進行活動報名。');
     } else {
       registerBtn.disabled = false;
-      registerBtn.textContent = '報名活動';
-      setMessage('', '目前開放報名中，點擊「報名活動」即可送出報名。');
+      registerBtn.textContent = joinText;
+      setMessage('', capacity.full
+        ? '此活動名額已滿，點擊「加入候補」將列入候補名單，有人取消時依順序遞補並以 Email 通知。'
+        : '目前開放報名中，點擊「報名活動」即可送出報名。');
     }
 
     registerBtn.onclick = async () => {
@@ -202,11 +223,14 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `報名失敗（HTTP ${res.status}）`);
 
-        registerBtn.textContent = '已報名';
-        setMessage('success', data.message || '報名成功！已將您加入此活動名單。');
+        // US-11：額滿時後端回 201 但狀態為 waitlisted，不能顯示成已報名
+        const waitlisted = data.data?.status === 'waitlisted';
+        registerBtn.textContent = waitlisted ? '已加入候補' : '已報名';
+        setMessage('success', data.message ||
+          (waitlisted ? '活動名額已滿，已加入候補名單。' : '報名成功！已將您加入此活動名單。'));
       } catch (err) {
         registerBtn.disabled = false;
-        registerBtn.textContent = '報名活動';
+        registerBtn.textContent = joinText;
         setMessage('error', `報名失敗：${err.message}`);
       }
     };
