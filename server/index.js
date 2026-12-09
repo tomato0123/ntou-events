@@ -25,6 +25,11 @@ const {
   listRoleChanges
 } = require('./user-role-service');
 const {
+  listMyNotifications,
+  markNotificationRead,
+  markAllNotificationsRead
+} = require('./notification-service');
+const {
   register: registerAccount,
   login: loginAccount,
   verifyEmail,
@@ -43,7 +48,8 @@ app.use(express.json());
 for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manager.css',
   'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
   'admin-users.html', 'admin-users.css', 'admin-users.js',
-  'login.html', 'register.html', 'verify-email.html', 'account.css', 'account.js', 'account-nav.js']) {
+  'login.html', 'register.html', 'verify-email.html', 'account.css', 'account.js', 'account-nav.js',
+  'notifications.html', 'notifications.css', 'notifications.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
@@ -334,6 +340,52 @@ app.delete(
   '/api/users/me/registrations/:id',
   authenticateToken,
   createCancelRegistrationHandler()
+);
+
+// ==========================================
+// 4. 站內通知 (US-09)：只能讀取、標記自己的通知
+// ==========================================
+
+function notificationRoute(handler, failureMessage) {
+  return async (req, res) => {
+    try {
+      res.json(await handler(req));
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error(`${failureMessage}：`, error.message);
+      res.status(status).json({ error: status >= 500 ? failureMessage : error.message });
+    }
+  };
+}
+
+// 4.1 我的通知（由新到舊，附未讀數量）
+app.get(
+  '/api/users/me/notifications',
+  privateResponse,
+  authenticateToken,
+  notificationRoute(req => listMyNotifications(req.user.id), '查詢通知失敗')
+);
+
+// 4.2 全部標為已讀（須放在 /:id/read 之前，路徑才不會被當成通知編號）
+app.patch(
+  '/api/users/me/notifications/read-all',
+  privateResponse,
+  authenticateToken,
+  notificationRoute(async req => ({
+    message: '已將所有通知標為已讀',
+    data: await markAllNotificationsRead(req.user.id)
+  }), '更新通知失敗')
+);
+
+// 4.3 單則標為已讀
+app.patch(
+  '/api/users/me/notifications/:id/read',
+  privateResponse,
+  authenticateToken,
+  notificationRoute(async req => ({
+    message: '通知已標為已讀',
+    data: await markNotificationRead(req.user.id, req.params.id)
+  }), '更新通知失敗')
 );
 
 // 3.3 管理者查看特定活動的正式與取消名單 (US-08)
