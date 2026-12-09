@@ -28,12 +28,20 @@ function eventTime(event) {
   return `${dateFormat.format(start)} ${timeFormat.format(start)}–${timeFormat.format(end)}`;
 }
 
-// 卡片顯示活動本身的時間狀態。
+// 依報名期間與活動時間判斷狀態
 function status(event) {
   const now = Date.now();
-  if (now >= new Date(event.ends_at).getTime()) return '已結束';
-  if (now >= new Date(event.starts_at).getTime()) return '進行中';
-  return '即將開始';
+  const closeTime = event.registration_closes_at
+    ? new Date(event.registration_closes_at).getTime()
+    : new Date(event.starts_at).getTime();
+
+  if (now >= new Date(event.ends_at).getTime()) return { text: '已結束', open: false };
+  if (now >= new Date(event.starts_at).getTime()) return { text: '進行中', open: false };
+  if (event.registration_opens_at && now < new Date(event.registration_opens_at).getTime()) {
+    return { text: '尚未開放報名', open: false };
+  }
+  if (now >= closeTime) return { text: '報名已截止', open: false };
+  return { text: '報名開放中', open: true };
 }
 
 function element(tag, className, text) {
@@ -69,10 +77,9 @@ function card(event) {
   const top = element('div', 'card-top');
 
   const currentStatus = status(event);
-  const isOpen = currentStatus === '即將開始';
   top.append(
     element('span', 'event-category', categoryLabel(event.category)),
-    element('span', `event-status${isOpen ? '' : ' closed'}`, `${isOpen ? '● ' : ''}${currentStatus}`)
+    element('span', `event-status${currentStatus.open ? '' : ' closed'}`, `${currentStatus.open ? '● ' : ''}${currentStatus.text}`)
   );
 
   const meta = element('div', 'event-meta');
@@ -160,7 +167,7 @@ function render() {
   loadMore.hidden = state.visible >= total;
 }
 
-// ===== 活動詳情（呼叫 GET /api/events/{id}）=====
+// ===== 彈窗與頁面跳轉 =====
 function openDialog(category, title, ...bodyNodes) {
   document.querySelector('#dialog-category').textContent = category;
   document.querySelector('#dialog-title').textContent = title;
@@ -168,51 +175,9 @@ function openDialog(category, title, ...bodyNodes) {
   if (!dialog.open) dialog.showModal();
 }
 
-function renderDialog(event) {
-  const start = new Date(event.starts_at);
-  const info = element('dl');
-  const rows = [
-    ['活動分類', categoryLabel(event.category)],
-    ['日期時間', `${yearFormat.format(start)} / ${eventTime(event)}`],
-    ['活動地點', event.location]
-  ];
-  // 主辦單位目前資料庫沒有欄位，有資料時才顯示
-  if (event.organizer) rows.push(['主辦單位', event.organizer]);
-  // US-11 名額：null 為不限；額滿時提示仍可報名候補
-  if (event.capacity == null) {
-    rows.push(['活動名額', '不限名額']);
-  } else if (Number.isInteger(event.registered_count)) {
-    const remaining = event.remaining_spots ?? Math.max(0, event.capacity - event.registered_count);
-    rows.push(['活動名額', remaining > 0
-      ? `${event.capacity} 人（剩餘 ${remaining} 名）`
-      : `${event.capacity} 人（已額滿，目前候補 ${event.waitlist_count ?? 0} 人，報名將列入候補）`]);
-  } else {
-    rows.push(['活動名額', `${event.capacity} 人`]);
-  }
 
-  for (const [label, value] of rows) {
-    info.append(element('dt', '', label), element('dd', '', value));
-  }
-
-  openDialog(
-    status(event),
-    event.title,
-    info,
-    element('p', 'dialog-description', event.description),
-    element('p', 'dialog-notice', '請先登入帳號以進行活動報名。')
-  );
-}
-
-async function showEvent(id) {
-  try {
-    const response = await fetch(`${API_BASE}/events/${encodeURIComponent(id)}`);
-    if (response.status === 404) throw new Error('找不到該活動，可能已被移除或尚未公開。');
-    if (!response.ok) throw new Error(`伺服器回應錯誤（${response.status}）`);
-    renderDialog(await response.json());
-  } catch (error) {
-    console.error('取得活動詳情失敗：', error);
-    openDialog('錯誤', '無法顯示活動', element('p', 'dialog-description', error.message));
-  }
+function showEvent(id) {
+  window.location.href = `event-detail.html?id=${encodeURIComponent(id)}`;
 }
 
 // ===== 篩選與網址同步 =====
