@@ -195,3 +195,8 @@ npm.cmd test
 並啟動真實 PostgreSQL 16 建立 schema、移除索引後重跑既有資料庫遷移，
 確認 `add_registrations_one_active.sql` 能重新建立索引，並實際拒絕重複有效報名；
 也會在已有資料表的資料庫重複執行 `add_role_change_logs.sql`。
+
+### 站內通知（US-09）
+
+新資料庫由 `schema.sql` 建立 `notifications` 資料表。既有資料庫請先備份，再執行
+`database/add_notifications.sql`（可重複執行，不修改既有資料）。
