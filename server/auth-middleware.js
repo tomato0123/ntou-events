@@ -1,6 +1,14 @@
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'ntou-events-secret-2026';
+const TOKEN_ISSUER = 'ntou-events-accounts';
+
+function requireJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error('請設定至少 32 字元的 JWT_SECRET');
+  }
+  return secret;
+}
 
 /**
  * 簽發 JWT Token
@@ -15,8 +23,8 @@ function generateToken(payload) {
       email: payload.email,
       role: payload.role || 'user'
     },
-    JWT_SECRET,
-    { expiresIn: '7d' }
+    requireJwtSecret(),
+    { algorithm: 'HS256', expiresIn: '7d', issuer: TOKEN_ISSUER }
   );
 }
 
@@ -26,7 +34,8 @@ function generateToken(payload) {
  * @returns {object} decoded payload
  */
 function verifyToken(token) {
-  return jwt.verify(token, JWT_SECRET);
+  // 原型登入的 Token 沒有 issuer，即使沿用相同密鑰也須重新登入。
+  return jwt.verify(token, requireJwtSecret(), { algorithms: ['HS256'], issuer: TOKEN_ISSUER });
 }
 
 /**
@@ -75,7 +84,7 @@ function requireRole(allowedRoles) {
 }
 
 module.exports = {
-  JWT_SECRET,
+  requireJwtSecret,
   generateToken,
   verifyToken,
   authenticateToken,

@@ -1,19 +1,10 @@
 // ===== 設定 =====
-// API 位址由 api-config.js 提供（後端提供網頁時為同源 /api，Live Server 時連 127.0.0.1:8000）
 const API_BASE = window.NtouConfig.apiBase;
-
-// 分類清單由後端提供（GET /api/categories），前端不寫死，避免與後端規則不一致
-async function loadCategories() {
-  const response = await fetch(`${API_BASE}/categories`);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const json = await response.json();
-  return Array.isArray(json.data) ? json.data : [];
-}
 
 const PAGE_SIZE = 6;
 
 // ===== 狀態 =====
-const state = { query: '', category: '', categories: [], visible: PAGE_SIZE, events: [], loading: false, failed: false };
+const state = { query: '', visible: PAGE_SIZE, events: [], loading: false, failed: false };
 let requestId = 0; // 避免舊的回應覆蓋新的搜尋結果
 
 const grid = document.querySelector('#event-grid');
@@ -22,7 +13,6 @@ const dialog = document.querySelector('#event-dialog');
 const resultCount = document.querySelector('#result-count');
 const emptyState = document.querySelector('#empty-state');
 const loadMore = document.querySelector('#load-more');
-const categoryFilters = document.querySelector('#category-filters');
 
 // ===== 時間格式（統一 Asia/Taipei）=====
 const dateFormat = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', weekday: 'short' });
@@ -43,34 +33,11 @@ function status(event) {
   return '即將開始';
 }
 
-function categoryLabel(value) {
-  return state.categories.find(c => c.value === value)?.label || value || '未分類';
-}
-
-function isKnownCategory(value) {
-  return state.categories.some(c => c.value === value);
-}
-
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-// ===== 分類按鈕 =====
-function renderCategoryButtons() {
-  const options = [{ value: '', label: '全部' }, ...state.categories];
-  categoryFilters.replaceChildren(...options.map(({ value, label }) => {
-    const button = element('button', 'filter-chip', label);
-    button.type = 'button';
-    button.setAttribute('aria-pressed', String(state.category === value));
-    button.addEventListener('click', () => {
-      if (state.category !== value) applyFilters({ category: value });
-    });
-    return button;
-  }));
-  categoryFilters.hidden = state.categories.length === 0;
 }
 
 // ===== 活動卡片 =====
@@ -81,7 +48,6 @@ function card(event) {
   const currentStatus = status(event);
   const isOpen = currentStatus === '即將開始';
   top.append(
-    element('span', 'event-category', categoryLabel(event.category)),
     element('span', `event-status${isOpen ? '' : ' closed'}`, `${isOpen ? '● ' : ''}${currentStatus}`)
   );
 
@@ -109,7 +75,7 @@ function card(event) {
 }
 
 // ===== 取得活動列表 =====
-async function fetchEvents() {
+async function fetchEvents(query = '') {
   const currentRequest = ++requestId;
   state.loading = true;
   state.failed = false;
@@ -117,8 +83,7 @@ async function fetchEvents() {
 
   try {
     const url = new URL(`${API_BASE}/events`, window.location.href);
-    if (state.query) url.searchParams.set('search', state.query);
-    if (state.category) url.searchParams.set('category', state.category);
+    if (query) url.searchParams.set('search', query);
 
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -154,7 +119,7 @@ function render() {
     const message = element('div', 'error');
     const retry = element('button', 'button button-outline', '重新載入');
     retry.type = 'button';
-    retry.addEventListener('click', fetchEvents);
+    retry.addEventListener('click', () => fetchEvents(state.query));
     message.append(element('p', '', '無法載入活動，請確認後端服務已啟動後重試。'), retry);
     grid.replaceChildren(message);
     resultCount.textContent = '';
@@ -163,11 +128,7 @@ function render() {
 
   const total = state.events.length;
   grid.replaceChildren(...state.events.slice(0, state.visible).map(card));
-  const filters = [
-    state.category ? `分類「${categoryLabel(state.category)}」` : '',
-    state.query ? `搜尋「${state.query}」` : ''
-  ].filter(Boolean);
-  resultCount.textContent = `共 ${total} 場活動${filters.length ? ` · ${filters.join(' · ')}` : ''}`;
+  resultCount.textContent = `共 ${total} 場活動${state.query ? ` · 搜尋「${state.query}」` : ''}`;
   emptyState.hidden = total !== 0;
   loadMore.hidden = state.visible >= total;
 }
@@ -184,7 +145,6 @@ function renderDialog(event) {
   const start = new Date(event.starts_at);
   const info = element('dl');
   const rows = [
-    ['活動分類', categoryLabel(event.category)],
     ['日期時間', `${yearFormat.format(start)} / ${eventTime(event)}`],
     ['活動地點', event.location]
   ];
@@ -196,7 +156,7 @@ function renderDialog(event) {
   }
 
   openDialog(
-    `${categoryLabel(event.category)}・${status(event)}`,
+    status(event),
     event.title,
     info,
     element('p', 'dialog-description', event.description),
@@ -216,44 +176,39 @@ async function showEvent(id) {
   }
 }
 
-// ===== 篩選與網址同步（?q=關鍵字&category=分類）=====
-// changes 只放要改的條件，例如 { category: 'club' }；沒給的條件維持不變
-function applyFilters(changes, { pushHistory = true } = {}) {
-  if ('query' in changes) state.query = changes.query.trim();
-  if ('category' in changes) state.category = isKnownCategory(changes.category) ? changes.category : '';
+// ===== 搜尋與網址同步 =====
+function runSearch(query, { pushHistory = true } = {}) {
+  state.query = query.trim();
   state.visible = PAGE_SIZE;
   search.value = state.query;
-  renderCategoryButtons();
 
   if (pushHistory) {
     const url = new URL(window.location.href);
     if (state.query) url.searchParams.set('q', state.query);
     else url.searchParams.delete('q');
-    if (state.category) url.searchParams.set('category', state.category);
-    else url.searchParams.delete('category');
     history.pushState({}, '', url);
   }
-  fetchEvents();
+  fetchEvents(state.query);
 }
 
 function readUrl() {
   const params = new URLSearchParams(window.location.search);
-  applyFilters({ query: params.get('q') || '', category: params.get('category') || '' }, { pushHistory: false });
+  runSearch(params.get('q') || '', { pushHistory: false });
 }
 
 // ===== 事件綁定 =====
 document.querySelector('#search-form').addEventListener('submit', event => {
   event.preventDefault();
-  applyFilters({ query: search.value });
+  runSearch(search.value);
 });
 
-// 清空搜尋框時，自動回到不限關鍵字（分類維持不變）
+// 清空搜尋框時，自動回到全部活動
 search.addEventListener('input', () => {
-  if (search.value === '' && state.query !== '') applyFilters({ query: '' });
+  if (search.value === '' && state.query !== '') runSearch('');
 });
 
 document.querySelector('#clear-filters').addEventListener('click', () => {
-  applyFilters({ query: '', category: '' });
+  runSearch('');
   search.focus();
 });
 
@@ -274,18 +229,8 @@ dialog.addEventListener('click', event => {
 });
 
 document.querySelectorAll('[data-account]').forEach(button => button.addEventListener('click', () => {
-  openDialog('帳號服務', '登入與我的報名', element('p', 'dialog-description', '登入與報名功能將在後續階段開放。'));
+  openDialog('帳號服務', '我的報名', element('p', 'dialog-description', '「我的報名」頁面（UI-04）尚未開放；登入與註冊請使用右上角的帳號選項。'));
 }));
 
 window.addEventListener('popstate', readUrl);
-
-// ===== 啟動：先取得分類，再依網址載入活動 =====
-(async function init() {
-  try {
-    state.categories = await loadCategories();
-  } catch (error) {
-    // 分類載入失敗時仍可瀏覽全部活動，只是不顯示分類按鈕
-    console.error('取得分類失敗：', error);
-  }
-  readUrl();
-})();
+readUrl();

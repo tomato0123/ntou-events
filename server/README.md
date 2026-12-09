@@ -2,6 +2,24 @@
 
 使用 Node.js、Express 與 PostgreSQL。
 
+## US-08 活動負責人（2026-11-15）
+
+建立活動會將登入建立者保存為 `events.manager_id`；活動管理者只能查看本人負責活動的名單，admin 可查看全部。
+舊活動的負責人先保持 NULL，僅 admin 可查名單，待團隊逐筆指定。
+既有資料庫須先執行 `../database/add_events_manager_id.sql`，再啟動更新後的後端。
+在本目錄執行 `npm.cmd run test:us08` 可驗證歸屬限制，不會寫入真實資料庫。
+活動負責人欄位與遷移請見 [活動負責人規格](../docs/event-ownership.md)。
+
+US-08 名單 API 已改為每次查核資料庫目前角色；回應為 `{event_id,total_count,data}`，支援 `status=registered|cancelled`，活動 ID 嚴格限制為正 INTEGER。
+US-08 的自動測試使用 mock 與注入的資料庫連線池。帳密登入與名單頁的串接方式見 [UI-06 文件](../docs/ui-06.md)。
+遷移前後可用 `../database/verify_events_manager_id.sql` 唯讀檢查欄位與外鍵。
+舊的 `test:us05`／`registrations-check.js` 會寫入現有資料庫，不應在正式資料上執行。
+
+## UI-06 名單頁
+
+啟動本伺服器後開啟 `/manager.html`；頁面使用 `/api/manage/events` 取得後端授權過濾的活動選單，再呼叫既有名單 API。首頁也提供「活動管理」入口。
+頁面使用 US-02 帳密登入。執行 `npm.cmd run test:ui06` 驗證後端，或以 `npm.cmd run preview:ui06` 啟動獨立 mock 預覽（8126 埠），再開啟 `/preview` 或 `/__test__/runner` 驗證前端。
+
 ## 第一次使用
 
 在終端機進入 server 資料夾，安裝套件：
@@ -43,7 +61,7 @@ node --env-file=.env index.js
 - **欄位檢核**：
   - 必填欄位：`title`（活動名稱）、`description`（說明）、`location`（地點）、`starts_at`（開始時間）、`ends_at`（結束時間）。缺漏時回傳 `400 Bad Request`。
   - 時間邏輯：檢查時間格式是否符合 ISO 8601，且 `ends_at` 必須晚於 `starts_at`。
-  - 報名期間（若有設定）：報名截止時間需晚於報名開始時間，且不可晚於活動結束時間。
+  - 報名期間為必填。報名截止時間須晚於報名開始時間，且不得晚於活動開始時間。
 
 ### 相關檔案
 - `event-service.js`：活動欄位驗證、權限判斷與資料庫/儲存操作。
@@ -84,3 +102,96 @@ node --env-file=.env events-check.js
 ```powershell
 node --env-file=.env registrations-check.js
 ```
+
+---
+
+## US-03／US-04：活動報名與取消本人報名
+
+以下 API 都會從 JWT 取得登入者編號，不接受前端指定其他使用者：
+
+```http
+POST /api/events/101/register
+Authorization: Bearer <jwt>
+
+DELETE /api/users/me/registrations/501
+Authorization: Bearer <jwt>
+```
+
+- 報名成功回傳 `201` 與 `{ "message": "報名成功", "data": ... }`。
+- 已驗證校園 Email 才能報名，未驗證回傳 `403`。活動不存在或未公開回傳 `404`。
+- 報名開放當下即可報名。尚未開放、已達報名截止時間或活動已開始時回傳 `409`。
+- 同一使用者重複有效報名回傳 `409`。
+- 活動開始前，登入者可取消本人仍為 `registered` 的報名，即使報名已截止。活動開始後回傳 `409`。
+- 別人的、已取消或不存在的報名均回傳 `404`。
+- 取消後保留歷史紀錄，符合報名資格時可再次報名。
+
+既有資料庫請先備份，再執行
+`../database/add_registrations_one_active.sql` 建立防重複有效報名索引。
+
+## US-06：授予與撤銷活動管理者權限
+
+此 API 僅允許**資料庫目前角色**為 `admin` 的系統管理員使用（UI-07 起不再以 JWT 內的角色授權，撤權後舊 Token 立即失效）：
+
+```http
+PATCH /api/admin/users/7/role
+Authorization: Bearer <admin-jwt>
+Content-Type: application/json
+
+{ "role": "event_manager" }
+```
+
+- `event_manager`：授予活動管理者權限。
+- `user`：撤銷活動管理者權限。
+- 其他角色回傳 `400`，非 admin 呼叫回傳 `403`。
+- 系統管理員帳號本身不可透過此 API 降權。
+- 每次實際變更都寫入 `role_change_logs`（操作者、對象、前後角色、時間），與角色更新在同一條 SQL 內完成；角色未改變時不新增紀錄。
+
+## US-02／UI-03：註冊、登入與校園 Email 驗證
+
+原型登入（依 Email 關鍵字給角色）已移除，改為正式帳號：`POST /api/auth/register`、`/login`、`/verify-email`、`/resend-verification`，以及 `GET／PATCH /api/users/me`。
+頁面為 `login.html`、`register.html`、`verify-email.html`。未完成 Email 驗證不可報名活動。
+
+- `server/.env` 須設定 `JWT_SECRET`（未設定拒絕啟動）與 `ALLOWED_CAMPUS_EMAIL_DOMAINS`，其餘見 `.env.example`。
+- 目前不寄真實信件：驗證連結印在後端主控台（`MAIL_TRANSPORT=console`）。
+- 既有資料庫先備份，再執行 `database/add_auth_email_verification.sql`。
+- 第一位系統管理員需在資料庫手動設定。完整說明見 [帳號功能文件](../docs/auth-login.md)。
+
+### 從原型登入切換共用測試環境
+
+先停用舊後端並備份測試資料庫。以下命令適用於已具備活動負責人、報名期間和公開狀態欄位的既有資料庫。
+先確認 PostgreSQL 連線設定（`PGHOST`、`PGPORT`、`PGDATABASE`、`PGUSER`）指向共用測試庫，再從專案根目錄執行：
+
+```powershell
+psql -X -v ON_ERROR_STOP=1 `
+  -f database/add_auth_email_verification.sql `
+  -f database/add_registrations_one_active.sql `
+  -f database/add_role_change_logs.sql
+```
+
+若遷移因正規化後的 Email 或有效報名重複而停止，先確認要保留的資料，再重跑。各腳本可重複執行。新建空白資料庫使用 `database/schema.sql`。
+
+換發至少 32 字元的隨機 `JWT_SECRET`，更新共用環境的每個後端實例後啟動新版。原型 Token 缺少新版的簽發者欄位，應在 `GET /api/users/me` 收到 `401`。使用正式測試帳密重新登入後，應能讀取本人資料，再以管理員驗證權限管理畫面。
+
+## UI-07：使用者權限管理
+
+頁面 `admin-users.html`，另新增 `GET /api/admin/users`（帳號查詢）與 `GET /api/admin/role-changes`（最近異動紀錄），皆僅限系統管理員。
+既有資料庫須先備份再執行 `database/add_role_change_logs.sql`。完整說明見 [UI-07 文件](../docs/ui-07.md)。
+
+```powershell
+npm.cmd run test:ui07
+npm.cmd run preview:ui07   # http://127.0.0.1:8127/__test__/login/admin
+```
+
+執行測試：
+
+```powershell
+npm.cmd run test:us03
+npm.cmd run test:us04
+npm.cmd run test:us06
+npm.cmd test
+```
+
+每個 Pull Request 都會由 `.github/workflows/ci.yml` 執行完整 Node 測試，
+並啟動真實 PostgreSQL 16 建立 schema、移除索引後重跑既有資料庫遷移，
+確認 `add_registrations_one_active.sql` 能重新建立索引，並實際拒絕重複有效報名；
+也會在已有資料表的資料庫重複執行 `add_role_change_logs.sql`。
