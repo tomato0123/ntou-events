@@ -8,8 +8,16 @@ const pool = new Pool({
 const mockEvents = [];
 let mockIdCounter = 101;
 
-// 活動欄位 (依 API 規格 v2.2 / 資料庫結構 2026-11-06)
-const EVENT_COLUMNS = `id, title, description, location, starts_at, ends_at,
+const CATEGORIES = [
+  { value: 'lecture', label: '講座' },
+  { value: 'club', label: '社團' },
+  { value: 'sports', label: '體育' },
+  { value: 'other', label: '其他' }
+];
+const CATEGORY_VALUES = new Set(CATEGORIES.map(option => option.value));
+
+// 活動欄位（API v2.3）
+const EVENT_COLUMNS = `id, title, description, location, category, starts_at, ends_at,
   registration_opens_at, registration_closes_at, is_published, created_at`;
 
 // ISO 8601 時間字串須帶時區 (Z 或 ±hh:mm)
@@ -19,6 +27,13 @@ function badRequest(message) {
   const error = new Error(message);
   error.statusCode = 400;
   return error;
+}
+
+function requireCategory(value) {
+  if (CATEGORY_VALUES.has(value)) return value;
+  const error = badRequest(value ? '不允許的分類' : '活動分類為必填欄位');
+  error.fields = { category: `可用值：${[...CATEGORY_VALUES].join('、')}` };
+  throw error;
 }
 
 function requireText(value, label, field, maxLength) {
@@ -58,7 +73,7 @@ function validateEventData(data) {
 
   // 1. 必填文字欄位
   const title = requireText(data.title, '活動名稱', 'title', 100);
-  const description = requireText(data.description, '活動說明', 'description');
+  const description = requireText(data.description, '活動說明', 'description', 2000);
   const location = requireText(data.location, '活動地點', 'location', 200);
 
   // 2. 必填時間欄位 (須帶時區)
@@ -88,6 +103,7 @@ function validateEventData(data) {
     title,
     description,
     location,
+    category: requireCategory(data.category),
     starts_at: startDate.toISOString(),
     ends_at: endDate.toISOString(),
     registration_opens_at: opensDate.toISOString(),
@@ -127,6 +143,7 @@ function toEvent(row) {
     title: row.title,
     description: row.description,
     location: row.location,
+    category: row.category,
     starts_at: toIso(row.starts_at),
     ends_at: toIso(row.ends_at),
     registration_opens_at: toIso(row.registration_opens_at),
@@ -203,8 +220,8 @@ async function createEvent(data, currentUser, customPool = null) {
     const result = await activePool.query(
       // 以資料庫目前角色為準（US-06 撤權後舊 Token 立即失效），負責人為登入建立者
       `INSERT INTO events (title, description, location, starts_at, ends_at, manager_id,
-         registration_opens_at, registration_closes_at, is_published, created_at)
-       SELECT $1, $2, $3, $4, $5, users.id, $7, $8, $9, NOW()
+         registration_opens_at, registration_closes_at, is_published, category, created_at)
+       SELECT $1, $2, $3, $4, $5, users.id, $7, $8, $9, $10, NOW()
        FROM users
        WHERE users.id = $6
          AND users.role IN ('admin', 'event_manager')
@@ -218,7 +235,8 @@ async function createEvent(data, currentUser, customPool = null) {
         currentUser.id,
         validated.registration_opens_at,
         validated.registration_closes_at,
-        validated.is_published
+        validated.is_published,
+        validated.category
       ]
     );
 
@@ -272,8 +290,9 @@ async function updateEvent(id, data, currentUser, customPool = null) {
     const result = await activePool.query(
       `UPDATE events
        SET title = $1, description = $2, location = $3, starts_at = $4, ends_at = $5,
-           registration_opens_at = $6, registration_closes_at = $7, is_published = $8
-       WHERE id = $9
+           registration_opens_at = $6, registration_closes_at = $7, is_published = $8,
+           category = $9
+       WHERE id = $10
        RETURNING ${EVENT_COLUMNS}, manager_id`,
       [
         validated.title,
@@ -284,6 +303,7 @@ async function updateEvent(id, data, currentUser, customPool = null) {
         validated.registration_opens_at,
         validated.registration_closes_at,
         validated.is_published,
+        validated.category,
         id
       ]
     );
@@ -298,30 +318,35 @@ async function updateEvent(id, data, currentUser, customPool = null) {
 /**
  * 取得活動列表 (可搜尋)
  */
-async function getAllEvents(searchQuery = '', customPool = null) {
+async function getAllEvents(searchQuery = '', customPool = null, categoryQuery = '') {
   const activePool = customPool || pool;
+  const query = typeof searchQuery === 'string' ? searchQuery.trim() : '';
+  const category = typeof categoryQuery === 'string' ? categoryQuery.trim() : categoryQuery;
+  const filter = category === '' || category === 'all' ? '' : requireCategory(category);
 
   if (isMock(activePool)) {
-    const q = (searchQuery || '').trim().toLowerCase();
-    const list = mockEvents.map(e => ({ ...e }));
-    if (!q) return list;
-    return list.filter(e =>
-      e.title.toLowerCase().includes(q) ||
-      e.description.toLowerCase().includes(q) ||
-      e.location.toLowerCase().includes(q)
-    );
+    const keyword = query.toLowerCase();
+    return mockEvents
+      .filter(event => event.is_published === true && (!filter || event.category === filter) &&
+        (!keyword || [event.title, event.description, event.location].some(value => value.toLowerCase().includes(keyword))))
+      .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at) || a.id - b.id)
+      .map(({ manager_id, ...event }) => event);
   }
 
   try {
-    let sql = `SELECT ${EVENT_COLUMNS} FROM events`;
+    let sql = `SELECT ${EVENT_COLUMNS} FROM events WHERE is_published = true`;
     const params = [];
 
-    if (searchQuery && typeof searchQuery === 'string' && searchQuery.trim() !== '') {
-      sql += ` WHERE title ILIKE $1 OR description ILIKE $1 OR location ILIKE $1`;
-      params.push(`%${searchQuery.trim()}%`);
+    if (query) {
+      sql += ' AND (title ILIKE $1 OR description ILIKE $1 OR location ILIKE $1)';
+      params.push(`%${query.replace(/[\\%_]/g, '\\$&')}%`);
+    }
+    if (filter) {
+      params.push(filter);
+      sql += ` AND category = $${params.length}`;
     }
 
-    sql += ` ORDER BY starts_at ASC`;
+    sql += ' ORDER BY starts_at ASC, id ASC';
 
     const result = await activePool.query(sql, params);
     return result.rows.map(toEvent);
@@ -333,16 +358,21 @@ async function getAllEvents(searchQuery = '', customPool = null) {
 /**
  * 取得單一活動資訊
  */
-async function getEventById(id, customPool = null) {
+async function findEventById(id, includeDrafts, customPool) {
   const activePool = customPool || pool;
 
   if (isMock(activePool)) {
-    const found = mockEvents.find(e => String(e.id) === String(id));
-    return found ? { ...found } : null;
+    const found = mockEvents.find(event => String(event.id) === String(id) &&
+      (includeDrafts || event.is_published === true));
+    if (!found) return null;
+    const { manager_id, ...event } = found;
+    return includeDrafts ? { ...event, manager_id } : event;
   }
 
+  const columns = includeDrafts ? `${EVENT_COLUMNS}, manager_id` : EVENT_COLUMNS;
+  const visibility = includeDrafts ? '' : ' AND is_published = true';
   const result = await activePool.query(
-    `SELECT ${EVENT_COLUMNS} FROM events WHERE id = $1`,
+    `SELECT ${columns} FROM events WHERE id = $1${visibility}`,
     [id]
   );
 
@@ -350,20 +380,31 @@ async function getEventById(id, customPool = null) {
   return toEvent(result.rows[0]);
 }
 
-/**
- * 關閉資料庫連線池
- */
+function getEventById(id, customPool = null) {
+  return findEventById(id, false, customPool);
+}
+
+async function getManagedEventById(id, currentUser, customPool = null) {
+  checkPermission(currentUser, '編輯');
+  const event = await findEventById(id, true, customPool);
+  if (event) checkOwnership(event, currentUser);
+  return event;
+}
+
+/** 關閉資料庫連線池 */
 async function closeDatabase() {
   await pool.end();
 }
 
 module.exports = {
+  CATEGORIES,
   validateEventData,
   checkPermission,
   createEvent,
   updateEvent,
   getAllEvents,
   getEventById,
+  getManagedEventById,
   closeDatabase,
   mockEvents
 };
