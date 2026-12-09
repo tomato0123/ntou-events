@@ -30,6 +30,7 @@ CREATE TABLE public.events (
     title VARCHAR(100) NOT NULL,
     description TEXT NOT NULL,
     location VARCHAR(200) NOT NULL,
+    category VARCHAR(20) NOT NULL,
     -- 舊資料遷移期間允許 NULL；新活動由後端填入登入建立者。
     manager_id INTEGER,
     starts_at TIMESTAMP WITH TIME ZONE NOT NULL,
@@ -42,6 +43,8 @@ CREATE TABLE public.events (
 
     CONSTRAINT events_manager_id_fkey
         FOREIGN KEY (manager_id) REFERENCES public.users (id),
+    CONSTRAINT events_category_check
+        CHECK (category IN ('lecture', 'club', 'sports', 'other')),
     CONSTRAINT events_time_valid
         CHECK (ends_at > starts_at),
     CONSTRAINT events_registration_period_valid
@@ -49,6 +52,9 @@ CREATE TABLE public.events (
     CONSTRAINT events_registration_before_start
         CHECK (registration_closes_at <= starts_at)
 );
+
+CREATE INDEX idx_events_category_starts_at
+    ON public.events (category, starts_at, id);
 
 -- 報名紀錄
 CREATE TABLE public.registrations (
