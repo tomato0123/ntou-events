@@ -38,6 +38,7 @@
   const organizerEl = document.querySelector('#event-organizer');
   const timeEl = document.querySelector('#event-time');
   const locationEl = document.querySelector('#event-location');
+  const categoryEl = document.querySelector('#event-category');
   const regPeriodEl = document.querySelector('#event-reg-period');
   const descEl = document.querySelector('#event-description');
 
@@ -140,6 +141,7 @@
     organizerEl.textContent = event.organizer || '國立臺灣海洋大學';
     timeEl.textContent = formatRange(event.starts_at, event.ends_at);
     locationEl.textContent = event.location;
+    showCategory(event.category);
 
     if (event.registration_opens_at && event.registration_closes_at) {
       regPeriodEl.textContent = `${dateFormat.format(new Date(event.registration_opens_at))} ${timeFormat.format(new Date(event.registration_opens_at))} – ${dateFormat.format(new Date(event.registration_closes_at))} ${timeFormat.format(new Date(event.registration_closes_at))}`;
@@ -211,6 +213,23 @@
 
     loadingEl.hidden = true;
     detailBox.hidden = false;
+  }
+
+  // 分類顯示名稱來自 GET /api/categories；取不到時退回顯示分類代碼，不影響頁面其他內容。
+  let categoryLabelsPromise = null;
+  function loadCategoryLabels() {
+    categoryLabelsPromise ||= fetch(`${API_BASE}/categories`, { signal: AbortSignal.timeout(5000) })
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then(({ data }) => new Map(data.map(({ value, label }) => [value, label])))
+      .catch(err => { console.warn('取得活動分類失敗：', err); return new Map(); });
+    return categoryLabelsPromise;
+  }
+
+  async function showCategory(value) {
+    categoryEl.textContent = value || '未分類';
+    if (!value) return;
+    const labels = await loadCategoryLabels();
+    categoryEl.textContent = labels.get(value) || value;
   }
 
   async function init() {
