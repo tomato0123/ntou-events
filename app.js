@@ -141,6 +141,51 @@ function openDialog(category, title, ...bodyNodes) {
   if (!dialog.open) dialog.showModal();
 }
 
+function googleCalendarLink(event) {
+  const start = Date.parse(event.starts_at);
+  const end = Date.parse(event.ends_at);
+  if (event.is_published !== true || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+
+  const format = time => new Date(time).toISOString().replace(/[-:]|\.\d{3}/g, '');
+  const url = new URL('https://calendar.google.com/calendar/r/eventedit');
+  url.search = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: event.title,
+    dates: `${format(start)}/${format(end)}`,
+    stz: 'Asia/Taipei',
+    etz: 'Asia/Taipei',
+    location: event.location,
+    details: event.description
+  }).toString();
+
+  const link = element('a', 'button button-outline calendar-link', '加入 Google Calendar（另開分頁）');
+  link.href = url.href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+function openCalendarSubscription() {
+  const feed = new URL(`${API_BASE}/calendar.ics`, window.location.href);
+  const label = element('label', 'dialog-description', '公開行事曆網址');
+  label.htmlFor = 'calendar-feed-url';
+  const field = element('input', 'calendar-url');
+  field.id = label.htmlFor;
+  field.type = 'url';
+  field.readOnly = true;
+  field.value = feed.href;
+  field.addEventListener('focus', () => field.select());
+
+  const instructions = element('p', 'dialog-description',
+    '在電腦版 Google Calendar 的「其他日曆」選擇「透過網址」，貼上這個網址。更新時間由 Google 決定。');
+  const notes = ['訂閱會顯示所有公開活動。'];
+  if (['localhost', '127.0.0.1', '[::1]'].includes(feed.hostname)) {
+    notes.push('Google 需要可從網際網路存取的網址，請在系統部署後使用正式網址訂閱。');
+  }
+  openDialog('公開活動', '訂閱 Google Calendar',
+    instructions, label, field, element('p', 'dialog-notice', notes.join('')));
+}
+
 function renderDialog(event) {
   const start = new Date(event.starts_at);
   const info = element('dl');
@@ -155,12 +200,14 @@ function renderDialog(event) {
     info.append(element('dt', '', label), element('dd', '', value));
   }
 
+  const calendarLink = googleCalendarLink(event);
   openDialog(
     status(event),
     event.title,
     info,
     element('p', 'dialog-description', event.description),
-    element('p', 'dialog-notice', '請先登入帳號以進行活動報名。')
+    element('p', 'dialog-notice', '請先登入帳號以進行活動報名。'),
+    ...(calendarLink ? [calendarLink] : [])
   );
 }
 
@@ -220,6 +267,7 @@ loadMore.addEventListener('click', () => {
 });
 
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
+document.querySelector('#subscribe-calendar').addEventListener('click', openCalendarSubscription);
 
 dialog.addEventListener('click', event => {
   if (event.target === dialog) {

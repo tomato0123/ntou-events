@@ -345,6 +345,7 @@ h2 {
 
 .filter-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -637,6 +638,22 @@ dialog::backdrop {
   font-size: 12px;
   border-radius: 6px;
   color: #506b61;
+}
+
+.calendar-link {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.calendar-url {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
 }
 
 

@@ -40,7 +40,10 @@
     <section id="events" class="events-section" aria-labelledby="events-title">
       <div class="section-heading"><div><p class="eyebrow">DISCOVER ON CAMPUS</p><h2 id="events-title">探索校園活動</h2></div></div>
       <!-- 分類篩選：資料庫目前沒有 category 欄位，待小組決定後再加回 -->
-      <div class="filter-row"><p class="sort-label">依活動時間・由近到遠</p></div>
+      <div class="filter-row">
+        <p class="sort-label">依活動時間・由近到遠</p>
+        <button id="subscribe-calendar" type="button" class="button button-outline">訂閱 Google Calendar</button>
+      </div>
       <p id="result-count" class="result-count" role="status" aria-live="polite"></p>
       <div id="event-grid" class="event-grid"></div>
       <div id="empty-state" class="empty-state" hidden><span aria-hidden="true">⌕</span><h3>找不到符合的活動</h3><p>試試其他關鍵字，或重新查看全部活動。</p><button id="clear-filters" class="button">清除搜尋</button></div>

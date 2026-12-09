@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('node:path');
+const { formatPublicCalendar } = require('./calendar');
 const {
   createEvent,
   updateEvent,
@@ -199,6 +200,19 @@ app.get(
 // ==========================================
 // 2. 活動模組 (Events)
 // ==========================================
+
+// US-12：訂閱端可定期取得最新的公開活動。
+app.get('/api/calendar.ics', async (req, res) => {
+  try {
+    const events = await getAllEvents();
+    res.set('Cache-Control', 'no-cache')
+      .type('text/calendar')
+      .send(formatPublicCalendar(events));
+  } catch (error) {
+    console.error('取得公開行事曆失敗：', error.message);
+    res.status(error.statusCode || 500).json({ error: '取得公開行事曆失敗' });
+  }
+});
 
 // 2.1 取得所有活動列表 (公開 Public)
 app.get('/api/events', async (req, res) => {
