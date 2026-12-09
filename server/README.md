@@ -192,6 +192,19 @@ npm.cmd run test:ui07
 npm.cmd run preview:ui07   # http://127.0.0.1:8127/__test__/login/admin
 ```
 
+## US-11：名額與候補機制（AFR-03）
+
+活動可設定名額上限 `capacity`（不填＝不限名額）。額滿後報名會建立 `waitlisted`（候補）紀錄並回傳順位；
+正式報名者取消或名額調高時，系統依加入順序自動遞補並寄通知（目前印在後端主控台）。
+報名、取消、修改活動都先鎖定活動列，併發操作也不會超額。
+
+- 既有資料庫須先備份再執行 `database/add_capacity_waitlist.sql`（可重複執行；既有活動維持不限名額）。
+- 完整規則、API 與資料庫變更見 [US-11 文件](../docs/us-11.md)。
+
+```powershell
+npm.cmd run test:us11
+```
+
 執行測試：
 
 ```powershell

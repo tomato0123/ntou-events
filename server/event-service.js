@@ -1,8 +1,43 @@
-const { Pool } = require('pg');
+const { Pool, Client } = require('pg');
 
 const pool = new Pool({
   connectionTimeoutMillis: 5000
 });
+
+// 開啟一段交易。一般傳入連線池：取出連線並 BEGIN；
+// 若呼叫端傳入已連線的單一 Client（例如整合測試把整個流程包在外層交易內），
+// 改用 SAVEPOINT，避免 COMMIT 掉呼叫端的交易；Client 不在交易中時才自行 BEGIN。
+async function beginTransaction(activePool) {
+  if (activePool instanceof Client) {
+    const run = text => activePool.query(text);
+    try {
+      await run('SAVEPOINT event_service_tx');
+      return {
+        client: activePool,
+        commit: () => run('RELEASE SAVEPOINT event_service_tx'),
+        rollback: () => run('ROLLBACK TO SAVEPOINT event_service_tx'),
+        release() {}
+      };
+    } catch (error) {
+      if (error.code !== '25P01') throw error; // 25P01：目前不在交易中
+      await run('BEGIN');
+      return { client: activePool, commit: () => run('COMMIT'), rollback: () => run('ROLLBACK'), release() {} };
+    }
+  }
+  const client = await activePool.connect();
+  try {
+    await client.query('BEGIN');
+  } catch (error) {
+    client.release();
+    throw error;
+  }
+  return {
+    client,
+    commit: () => client.query('COMMIT'),
+    rollback: () => client.query('ROLLBACK'),
+    release: () => client.release()
+  };
+}
 
 // 記憶體儲存庫 (當未連線資料庫或在測試環境時提供備用)
 const mockEvents = [];
@@ -16,9 +51,16 @@ const CATEGORIES = [
 ];
 const CATEGORY_VALUES = new Set(CATEGORIES.map(option => option.value));
 
-// 活動欄位（API v2.3）
+// 活動欄位（API v2.3 分類 + US-11 名額上限）
 const EVENT_COLUMNS = `id, title, description, location, category, starts_at, ends_at,
-  registration_opens_at, registration_closes_at, is_published, created_at`;
+  registration_opens_at, registration_closes_at, is_published, capacity, created_at`;
+// US-11：公開查詢附上正式報名與候補人數（不含任何報名者個資）
+const COUNT_COLUMNS = `
+  (SELECT count(*) FROM registrations AS r
+    WHERE r.event_id = events.id AND r.status = 'registered')::int AS registered_count,
+  (SELECT count(*) FROM registrations AS r
+    WHERE r.event_id = events.id AND r.status = 'waitlisted')::int AS waitlist_count`;
+const MAX_CAPACITY = 100000;
 
 // ISO 8601 時間字串須帶時區 (Z 或 ±hh:mm)
 const TIMEZONE_PATTERN = /(Z|[+-]\d{2}:?\d{2})$/i;
@@ -88,6 +130,15 @@ function validateEventData(data) {
   }
   const isPublished = data.is_published === true;
 
+  // US-11 名額上限 (選填)：未提供或 null 表示不限名額
+  let capacity = null;
+  if (data.capacity !== undefined && data.capacity !== null) {
+    if (!Number.isInteger(data.capacity) || data.capacity < 1 || data.capacity > MAX_CAPACITY) {
+      throw badRequest(`名額上限 (capacity) 必須是 1 到 ${MAX_CAPACITY} 的整數；不限名額請傳 null`);
+    }
+    capacity = data.capacity;
+  }
+
   // 4. 時間順序檢查
   if (endDate.getTime() <= startDate.getTime()) {
     throw badRequest('活動結束時間 (ends_at) 必須晚於開始時間 (starts_at)');
@@ -108,7 +159,8 @@ function validateEventData(data) {
     ends_at: endDate.toISOString(),
     registration_opens_at: opensDate.toISOString(),
     registration_closes_at: closesDate.toISOString(),
-    is_published: isPublished
+    is_published: isPublished,
+    capacity
   };
 }
 
@@ -149,8 +201,15 @@ function toEvent(row) {
     registration_opens_at: toIso(row.registration_opens_at),
     registration_closes_at: toIso(row.registration_closes_at),
     is_published: row.is_published === true,
+    capacity: row.capacity ?? null,
     created_at: toIso(row.created_at)
   };
+  if (Object.prototype.hasOwnProperty.call(row, 'registered_count')) {
+    event.registered_count = row.registered_count;
+    event.waitlist_count = row.waitlist_count;
+    event.remaining_spots = event.capacity === null
+      ? null : Math.max(0, event.capacity - row.registered_count);
+  }
   // 負責人只在建立／修改的回應中提供（查詢有選取 manager_id 時）
   if (Object.prototype.hasOwnProperty.call(row, 'manager_id')) {
     event.manager_id = row.manager_id;
@@ -220,8 +279,8 @@ async function createEvent(data, currentUser, customPool = null) {
     const result = await activePool.query(
       // 以資料庫目前角色為準（US-06 撤權後舊 Token 立即失效），負責人為登入建立者
       `INSERT INTO events (title, description, location, starts_at, ends_at, manager_id,
-         registration_opens_at, registration_closes_at, is_published, category, created_at)
-       SELECT $1, $2, $3, $4, $5, users.id, $7, $8, $9, $10, NOW()
+         registration_opens_at, registration_closes_at, is_published, category, capacity, created_at)
+       SELECT $1, $2, $3, $4, $5, users.id, $7, $8, $9, $10, $11, NOW()
        FROM users
        WHERE users.id = $6
          AND users.role IN ('admin', 'event_manager')
@@ -236,7 +295,8 @@ async function createEvent(data, currentUser, customPool = null) {
         validated.registration_opens_at,
         validated.registration_closes_at,
         validated.is_published,
-        validated.category
+        validated.category,
+        validated.capacity
       ]
     );
 
@@ -270,29 +330,58 @@ async function updateEvent(id, data, currentUser, customPool = null) {
     return error;
   };
 
+  // US-11：名額不可調到少於目前正式報名人數（不會把已報名者踢掉）
+  const capacityTooSmall = registered => {
+    const error = new Error(`名額上限不可少於目前正式報名人數（${registered} 人）`);
+    error.statusCode = 409;
+    return error;
+  };
+  // 晚載入以避免與 registration-service 互相引用
+  const waitlist = require('./waitlist');
+
   if (isMock(activePool)) {
     const target = mockEvents.find(e => String(e.id) === String(id));
     if (!target) throw notFound();
     checkOwnership(target, currentUser);
+    const { mockRegistrations, mockUsers } = require('./registration-service');
+    const registered = mockRegistrations.filter(r => r.event_id === target.id && r.status === 'registered').length;
+    if (validated.capacity !== null && validated.capacity < registered) throw capacityTooSmall(registered);
     Object.assign(target, validated);
+    // 名額增加（或改為不限）時依序遞補候補者
+    await waitlist.notifyPromotions(waitlist.promoteMockWaitlisted(target, mockRegistrations, mockUsers));
     return { ...target };
   }
 
+  let tx;
+  let promotions = [];
+  let updated;
   try {
-    // 先確認活動存在與負責人，再更新（負責人欄位不允許經由此 API 變更）
-    const existing = await activePool.query(
-      'SELECT id, manager_id FROM events WHERE id = $1',
+    tx = await beginTransaction(activePool);
+    const { client } = tx;
+    // 鎖定活動列：與報名、取消、遞補依序進行，名額判斷才不會被併發操作打亂
+    const existing = await client.query(
+      'SELECT id, manager_id FROM events WHERE id = $1 FOR UPDATE',
       [id]
     );
     if (existing.rows.length === 0) throw notFound();
+    // 負責人欄位不允許經由此 API 變更
     checkOwnership(existing.rows[0], currentUser);
 
-    const result = await activePool.query(
+    if (validated.capacity !== null) {
+      const { registered } = (await client.query(
+        `SELECT count(*)::int AS registered FROM registrations
+         WHERE event_id = $1 AND status = 'registered'`,
+        [id]
+      )).rows[0];
+      if (validated.capacity < registered) throw capacityTooSmall(registered);
+    }
+
+    const result = await client.query(
       `UPDATE events
        SET title = $1, description = $2, location = $3, starts_at = $4, ends_at = $5,
            registration_opens_at = $6, registration_closes_at = $7, is_published = $8,
-           category = $9
-       WHERE id = $10
+           category = $9, capacity = $10
+       WHERE id = $11
        RETURNING ${EVENT_COLUMNS}, manager_id`,
       [
         validated.title,
@@ -304,15 +393,38 @@ async function updateEvent(id, data, currentUser, customPool = null) {
         validated.registration_closes_at,
         validated.is_published,
         validated.category,
+        validated.capacity,
         id
       ]
     );
     if (result.rows.length === 0) throw notFound();
-    return toEvent(result.rows[0]);
+    promotions = await waitlist.promoteWaitlisted(client, id);
+    await tx.commit();
+    updated = toEvent(result.rows[0]);
   } catch (dbError) {
+    if (tx) await tx.rollback().catch(() => {});
     if (dbError.statusCode) throw dbError;
     throw wrapDbError(dbError);
+  } finally {
+    tx?.release();
   }
+  await waitlist.notifyPromotions(promotions);
+  return updated;
+}
+
+// 模擬資料版：附上與 SQL 相同的名額欄位
+function withMockCounts(event) {
+  const { mockRegistrations } = require('./registration-service');
+  const mine = mockRegistrations.filter(r => r.event_id === event.id);
+  const registered = mine.filter(r => r.status === 'registered').length;
+  const capacity = event.capacity ?? null;
+  return {
+    ...event,
+    capacity,
+    registered_count: registered,
+    waitlist_count: mine.filter(r => r.status === 'waitlisted').length,
+    remaining_spots: capacity === null ? null : Math.max(0, capacity - registered)
+  };
 }
 
 /**
@@ -330,11 +442,11 @@ async function getAllEvents(searchQuery = '', customPool = null, categoryQuery =
       .filter(event => event.is_published === true && (!filter || event.category === filter) &&
         (!keyword || [event.title, event.description, event.location].some(value => value.toLowerCase().includes(keyword))))
       .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at) || a.id - b.id)
-      .map(({ manager_id, ...event }) => event);
+      .map(({ manager_id, ...event }) => withMockCounts(event));
   }
 
   try {
-    let sql = `SELECT ${EVENT_COLUMNS} FROM events WHERE is_published = true`;
+    let sql = `SELECT ${EVENT_COLUMNS}, ${COUNT_COLUMNS} FROM events WHERE is_published = true`;
     const params = [];
 
     if (query) {
@@ -365,14 +477,14 @@ async function findEventById(id, includeDrafts, customPool) {
     const found = mockEvents.find(event => String(event.id) === String(id) &&
       (includeDrafts || event.is_published === true));
     if (!found) return null;
-    const { manager_id, ...event } = found;
+    const { manager_id, ...event } = withMockCounts(found);
     return includeDrafts ? { ...event, manager_id } : event;
   }
 
   const columns = includeDrafts ? `${EVENT_COLUMNS}, manager_id` : EVENT_COLUMNS;
   const visibility = includeDrafts ? '' : ' AND is_published = true';
   const result = await activePool.query(
-    `SELECT ${columns} FROM events WHERE id = $1${visibility}`,
+    `SELECT ${columns}, ${COUNT_COLUMNS} FROM events WHERE id = $1${visibility}`,
     [id]
   );
 

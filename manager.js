@@ -131,6 +131,12 @@
     } catch (error) { failure(error, request); }
     finally { if (current(request)) region.setAttribute('aria-busy', 'false'); }
   }
+  // US-11：候補顯示順位；由候補遞補的正式報名另外標示
+  function statusText(record) {
+    if (record.status === 'waitlisted') return record.waitlist_position ? `候補第 ${record.waitlist_position} 位` : '候補中';
+    if (record.status === 'cancelled') return '已取消';
+    return record.promoted_at ? '已報名（候補遞補）' : '已報名';
+  }
   async function loadRoster() {
     if (!session.getToken()) return signedOut();
     const event = events.find(e => String(e.id) === eventSelect.value);
@@ -146,12 +152,11 @@
       const json = await requestJson(`/events/${event.id}/registrations${suffix}`, request);
       if (!current(request)) return;
       if (json.event_id !== event.id || !Array.isArray(json.data) || json.total_count !== json.data.length ||
-          json.data.some(r => !r.user || !Number.isInteger(r.registration_id) || !['registered', 'cancelled'].includes(r.status))) throw new Error('invalid roster');
+          json.data.some(r => !r.user || !Number.isInteger(r.registration_id) || !['registered', 'waitlisted', 'cancelled'].includes(r.status))) throw new Error('invalid roster');
       count.textContent = `目前顯示 ${json.total_count} 筆 · ${statusSelect.selectedOptions[0].textContent}`;
-      if (selectedStatus !== 'cancelled') {
-        const registeredUsers = new Set(json.data.filter(r => r.status === 'registered').map(r => r.user.id));
-        count.textContent += ` · 已報名 ${registeredUsers.size} 人`;
-      }
+      // US-11：名額摘要由後端統計，不受狀態篩選影響
+      const capacityText = json.capacity == null ? '不限名額' : `名額 ${json.capacity} 人`;
+      count.textContent += ` · 已報名 ${json.registered_count ?? 0} 人（${capacityText}） · 候補 ${json.waitlist_count ?? 0} 人`;
       if (!json.data.length) {
         notice(selectedStatus ? '目前沒有符合此狀態的報名紀錄。' : '目前尚無報名者。');
         return;
@@ -161,7 +166,7 @@
         const tr = document.createElement('tr');
         const values = [record.registration_id, record.user.name, record.user.email,
           identities[record.user.campus_identity] || record.user.campus_identity, record.user.gender,
-          record.status === 'registered' ? '已報名' : '已取消', date(record.registered_at)];
+          statusText(record), date(record.registered_at)];
         values.forEach((value, index) => {
           const td = document.createElement('td');
           const text = value == null || value === '' ? '未提供' : String(value);
