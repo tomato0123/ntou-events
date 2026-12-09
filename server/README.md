@@ -208,11 +208,11 @@ npm.cmd test
 
 ### 相關檔案
 - 根目錄 `event-detail.html`、`event-detail.css`、`event-detail.js`：活動詳情與報名頁前端介面與互動邏輯。
-- `tests/event-detail-test.js`：前端 DOM 結構、單一活動查詢與報名狀態互動測試（使用記憶體資料與注入 pool，不連線真實資料庫）。
+- `tests/event-detail.test.js`：前端 DOM 結構、單一活動查詢與報名狀態互動測試（使用記憶體資料與注入 pool，不連線真實資料庫）。
 
 ### 執行活動詳情頁測試
 
 在 `server` 目錄下執行：
 
 ```powershell
-node --test tests/event-detail-test.js
+node --test tests/event-detail.test.js

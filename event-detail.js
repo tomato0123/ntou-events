@@ -55,11 +55,11 @@
     const dlgTitleEl = document.querySelector('#dialog-title');
     const bodyEl = document.querySelector('#dialog-body');
     if (catEl) catEl.textContent = '帳號服務';
-    if (dlgTitleEl) dlgTitleEl.textContent = '登入與我的報名';
+    if (dlgTitleEl) dlgTitleEl.textContent = '我的報名';
     if (bodyEl && typeof document.createElement === 'function') {
       const p = document.createElement('p');
       p.className = 'dialog-description';
-      p.textContent = '登入與報名功能將在後續階段開放。';
+      p.textContent = '「我的報名」頁面（UI-04）尚未開放；登入與註冊請使用右上角的帳號選項。';
       bodyEl.replaceChildren(p);
     }
     if (!dialog.open && typeof dialog.showModal === 'function') {
@@ -190,7 +190,7 @@
       registerBtn.textContent = '報名處理中…';
 
       try {
-        const res = await fetch(`${API_BASE}/events/${encodeURIComponent(event.id)}/registrations`, {
+        const res = await fetch(`${API_BASE}/events/${encodeURIComponent(event.id)}/register`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

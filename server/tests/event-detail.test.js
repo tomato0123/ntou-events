@@ -203,6 +203,7 @@ for (const scenario of [
       token: scenario.token,
       fetchHandler: async (url, options = {}) => {
         if (options.method === 'POST') {
+          assert.match(String(url), /\/events\/101\/register$/, '應呼叫後端 POST /api/events/:id/register');
           assert.equal(options.headers.Authorization, `Bearer ${scenario.token}`);
           return {
             ok: true,
