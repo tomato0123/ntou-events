@@ -9,7 +9,7 @@ const ROLE_LABELS = { admin: '系統管理員', event_manager: '活動管理者'
 const TIME_FIELDS = ['registration_opens_at', 'registration_closes_at', 'starts_at', 'ends_at'];
 const TEXT_FIELDS = [
   { name: 'title', label: '活動名稱', max: 100 },
-  { name: 'description', label: '活動說明' },
+  { name: 'description', label: '活動說明', max: 2000 },
   { name: 'location', label: '活動地點', max: 200 }
 ];
 const TIME_LABELS = {
@@ -24,6 +24,7 @@ const loginPanel = $('#login-panel');
 const editorPanel = $('#editor-panel');
 const form = $('#event-form');
 const picker = $('#event-picker');
+const categorySelect = form.elements.category;
 const submitButton = $('#submit-button');
 
 // 目前編輯中的活動編號；null 代表建立新活動
@@ -87,6 +88,7 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const error = new Error(body?.error || `操作失敗（HTTP ${response.status}）`);
     error.status = response.status;
+    error.fields = body?.fields;
     throw error;
   }
   return body;
@@ -140,7 +142,7 @@ async function refreshOptions() {
   const status = $('#picker-status');
   setStatus(status, '', '載入活動清單中…');
   try {
-    const result = await api('/events');
+    const result = await api('/manage/events');
     const options = (result.data || []).map(item => {
       const option = document.createElement('option');
       option.value = String(item.id);
@@ -157,6 +159,15 @@ async function refreshOptions() {
 
 // 進入頁面時載入清單；網址帶 ?id= 則直接進入編輯模式
 async function loadEventOptions() {
+  try {
+    const { data } = await api('/categories');
+    const selected = categorySelect.value;
+    categorySelect.replaceChildren(categorySelect.options[0], ...data.map(({ value, label }) => new Option(label, value)));
+    categorySelect.value = selected;
+    categorySelect.disabled = false;
+  } catch (error) {
+    setError('category', `無法載入活動分類：${error.message}`);
+  }
   await refreshOptions();
   const id = Number(new URLSearchParams(location.search).get('id'));
   if (Number.isInteger(id) && id > 0) await loadEvent(id);
@@ -170,7 +181,7 @@ picker.addEventListener('change', () => {
 async function loadEvent(id) {
   setStatus($('#form-status'), 'loading', '載入活動資料中…');
   try {
-    const item = await api(`/events/${id}`);
+    const item = await api(`/manage/events/${id}`);
     fillForm(item);
     setEditing(item.id);
     setStatus($('#form-status'), '', '');
@@ -182,6 +193,7 @@ async function loadEvent(id) {
 function fillForm(item) {
   clearErrors();
   for (const { name } of TEXT_FIELDS) form.elements[name].value = item[name] || '';
+  categorySelect.value = item.category;
   for (const name of TIME_FIELDS) form.elements[name].value = isoToLocalInput(item[name]);
   form.elements.is_published.checked = item.is_published === true;
 }
@@ -231,6 +243,7 @@ function validate() {
     if (!value) add(name, `請填寫${label}。`);
     else if (max && value.length > max) add(name, `${label}不可超過 ${max} 字。`);
   }
+  if (!categorySelect.value) add('category', categorySelect.disabled ? '無法載入活動分類，請重新整理後再試。' : '請選擇活動分類。');
   const times = {};
   for (const name of TIME_FIELDS) {
     const value = form.elements[name].value;
@@ -249,6 +262,7 @@ function validate() {
 function collectPayload() {
   const payload = {};
   for (const { name } of TEXT_FIELDS) payload[name] = form.elements[name].value.trim();
+  payload.category = categorySelect.value;
   for (const name of TIME_FIELDS) payload[name] = localInputToIso(form.elements[name].value);
   payload.is_published = form.elements.is_published.checked;
   return payload;
@@ -284,6 +298,9 @@ form.addEventListener('submit', async event => {
       showView();
       setStatus($('#login-status'), 'error', '登入已失效，請重新登入後再送出。');
       return;
+    }
+    for (const [name, message] of Object.entries(error.fields || {})) {
+      if (document.getElementById(`${name}-error`)) setError(name, message);
     }
     setStatus(status, 'error', `${isEdit ? '修改' : '建立'}失敗：${error.message}`);
   } finally {

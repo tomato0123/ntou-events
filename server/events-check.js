@@ -21,6 +21,7 @@ const { mockUsers } = require('./registration-service');
 
 // 合法報名期間 (早於下方所有測試活動的開始時間)
 const REG = {
+  category: 'lecture',
   registration_opens_at: '2026-10-01T00:00:00Z',
   registration_closes_at: '2026-11-15T00:00:00Z'
 };
@@ -55,6 +56,8 @@ async function runServiceTests() {
       title: '2026 海大程式設計黑客松',
       description: '全校性黑客松，歡迎各科系組隊挑戰！',
       location: '電資大樓 國際會議廳',
+      category: 'lecture',
+      is_published: true,
       starts_at: '2026-11-20T09:00:00Z',
       ends_at: '2026-11-20T18:00:00Z',
       registration_opens_at: '2026-10-01T00:00:00Z',
@@ -266,6 +269,7 @@ async function runApiHttpTests() {
         title: 'AI 實戰工作坊',
         description: '帶你從零打造校園聊天機器人。',
         location: '資訊大樓 302 教室',
+        is_published: true,
         starts_at: '2026-12-01T13:30:00Z',
         ends_at: '2026-12-01T16:30:00Z',
         ...REG
@@ -369,6 +373,7 @@ async function runApiHttpTests() {
       title: 'AI 實戰工作坊（加場）',
       description: '延長實作時間。',
       location: '資訊大樓 303 教室',
+      category: 'club',
       starts_at: '2026-12-01T21:30:00+08:00',
       ends_at: '2026-12-02T01:30:00+08:00',
       registration_opens_at: '2026-11-01T08:00:00+08:00',
@@ -392,6 +397,18 @@ async function runApiHttpTests() {
     const detailRes = await fetch(`${baseUrl}/events/${eventId}`);
     const detail = await detailRes.json();
     assert(detail.location === putBody.location && detail.registration_opens_at === '2026-11-01T00:00:00.000Z', '重新查詢可取得修改後的內容');
+    assert(detail.category === 'club', '公開詳情回傳更新後的分類');
+
+    const options = await (await fetch(`${baseUrl}/categories`)).json();
+    assert(options.data.map(option => option.value).join(',') === 'lecture,club,sports,other', '分類端點依規格回傳四個選項');
+    const filtered = await (await fetch(`${baseUrl}/events?search=303&category=club`)).json();
+    assert(filtered.data.length === 1 && filtered.data[0].id === eventId, '關鍵字可比對地點，並與分類同時篩選');
+    const mismatched = await (await fetch(`${baseUrl}/events?search=303&category=lecture`)).json();
+    assert(mismatched.data.length === 0, '地點相符但分類不符時無結果');
+    const badCategory = await fetch(`${baseUrl}/events?category=unknown`);
+    assert(badCategory.status === 400 && (await badCategory.json()).fields.category, '不合法的分類查詢回傳欄位錯誤');
+    const missingCategory = await put(eventId, { ...putBody, category: undefined }, adminToken);
+    assert(missingCategory.status === 400 && (await missingCategory.json()).fields.category, '編輯活動必須提供合法分類');
 
     const badPut = await put(eventId, { ...putBody, registration_closes_at: '2026-12-01T22:00:00+08:00' }, adminToken);
     const badPutJson = await badPut.json();
@@ -437,6 +454,16 @@ async function runApiHttpTests() {
     const adminOnOthers = await put(ownBody.data.id, { ...putBody, title: '管理員代為修改' }, adminToken);
     const adminOnOthersJson = await adminOnOthers.json();
     assert(adminOnOthers.status === 200 && adminOnOthersJson.data.manager_id === managerUser.id, '系統管理員可修改任何活動，且負責人不被改變');
+
+    const draft = await put(ownBody.data.id, { ...putBody, is_published: false }, managerToken);
+    assert(draft.status === 200, '管理者可將自己負責的活動改為未公開');
+    const publicDraft = await fetch(`${baseUrl}/events/${ownBody.data.id}`);
+    assert(publicDraft.status === 404, '公開詳情排除未公開活動');
+    const managedPath = `${baseUrl}/manage/events/${ownBody.data.id}`;
+    const managedDraft = await fetch(managedPath, { headers: { Authorization: `Bearer ${managerToken}` } });
+    assert(managedDraft.status === 200 && (await managedDraft.json()).is_published === false, '活動負責人可載入草稿編輯資料');
+    const otherDraft = await fetch(managedPath, { headers: { Authorization: `Bearer ${otherManagerToken}` } });
+    assert(otherDraft.status === 403, '其他活動管理者不能載入草稿');
 
     mockEvents.push({ ...putBody, id: 777, manager_id: null, is_published: false, created_at: new Date().toISOString() });
     const nullOwnerByManager = await put(777, putBody, managerToken);

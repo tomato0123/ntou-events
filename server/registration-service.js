@@ -121,7 +121,7 @@ async function getCurrentManager(currentUser, activePool, isMockMode) {
   return user;
 }
 
-// UI-06 專用選單；不經公開活動端點，也不讓前端自行判斷歸屬。
+// UI-05／UI-06 管理選單依登入者目前角色及活動歸屬篩選。
 async function getManagedEvents(currentUser, customPool = null) {
   const activePool = customPool || pool;
   const isMockMode = process.env.USE_MOCK_DB === 'true' || activePool.isMock;
@@ -130,13 +130,14 @@ async function getManagedEvents(currentUser, customPool = null) {
     ? mockEvents.filter(event => user.role === 'admin' || event.manager_id === user.id)
       .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at) || a.id - b.id)
     : (await activePool.query(
-      `SELECT id, title, location, starts_at, ends_at FROM events
+      `SELECT id, title, location, starts_at, ends_at, is_published FROM events
        WHERE ($1::boolean OR manager_id = $2)
        ORDER BY starts_at ASC, id ASC`, [user.role === 'admin', user.id])).rows;
   return { data: rows.map(row => ({
     id: row.id, title: row.title, location: row.location,
     starts_at: new Date(row.starts_at).toISOString(),
-    ends_at: new Date(row.ends_at).toISOString()
+    ends_at: new Date(row.ends_at).toISOString(),
+    is_published: row.is_published === true
   })) };
 }
 
