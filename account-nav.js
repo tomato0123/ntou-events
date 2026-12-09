@@ -43,7 +43,11 @@
     applyRoleVisibility(user.role);
     if (!slot) return;
     const name = element('span', 'account-nav-name', user.name || user.email);
-    const children = [name];
+    // US-09：通知入口，未讀數量由 loadUnreadCount() 補上
+    const notifications = element('a', 'account-nav-link', '通知');
+    notifications.href = 'notifications.html';
+    notifications.dataset.notificationsLink = '';
+    const children = [notifications, name];
     if (!user.email_verified) {
       const badge = element('a', 'account-nav-badge', '未驗證');
       badge.href = `verify-email.html?email=${encodeURIComponent(user.email)}`;
@@ -58,6 +62,30 @@
     });
     children.push(logout);
     slot.replaceChildren(...children);
+  }
+
+  // US-09：顯示未讀通知數量；查詢失敗只是不顯示數字，不影響登入狀態
+  async function loadUnreadCount(token, current) {
+    const link = slot?.querySelector('[data-notifications-link]');
+    if (!link) return;
+    try {
+      const response = await fetch(`${apiBase}/users/me/notifications`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store'
+      });
+      if (!response.ok || current !== generation) return;
+      const { unread_count: unread } = await response.json();
+      if (current !== generation) return;
+      link.replaceChildren('通知');
+      link.setAttribute('aria-label', unread ? `通知，${unread} 則未讀` : '通知');
+      if (unread > 0) {
+        const count = element('span', 'account-nav-count', unread > 99 ? '99+' : String(unread));
+        count.setAttribute('aria-hidden', 'true');
+        link.append(count);
+      }
+    } catch {
+      // 忽略：數量只是提示
+    }
   }
 
   async function refresh() {
@@ -82,6 +110,7 @@
       const user = await response.json();
       window.NtouAccount.user = user;
       renderSignedIn(user);
+      loadUnreadCount(token, current);
       window.dispatchEvent(new CustomEvent('ntou:account', { detail: user }));
       return user;
     } catch {
