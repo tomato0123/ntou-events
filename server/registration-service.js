@@ -15,6 +15,7 @@ const pool = new Pool({
 const mockRegistrations = [];
 // 測試用目前使用者資料；授權不採用 Token 內可能過時的 role。
 const mockUsers = [];
+const mockAttendanceChanges = new WeakMap();
 
 function positiveInteger(value, label) {
   const parsed = Number(value);
@@ -109,7 +110,7 @@ function checkEventOwner(event, currentUser) {
   }
 }
 
-async function resolveCurrentUser(currentUser, activePool, isMockMode) {
+async function resolveCurrentUser(currentUser, activePool, isMockMode, lock = false) {
   if (!currentUser || !Number.isInteger(currentUser.id) ||
       currentUser.id <= 0 || currentUser.id > 2147483647) {
     const error = new Error('未登入或憑證無效');
@@ -119,7 +120,7 @@ async function resolveCurrentUser(currentUser, activePool, isMockMode) {
   const user = isMockMode
     ? mockUsers.find(item => item.id === currentUser.id)
     : (await activePool.query(
-      'SELECT id, role FROM users WHERE id = $1',
+      `SELECT id, role FROM users WHERE id = $1${lock ? ' FOR SHARE' : ''}`,
       [currentUser.id]
     )).rows[0];
   if (!user) {
@@ -136,8 +137,8 @@ async function getCurrentUser(currentUser, customPool = null) {
   return resolveCurrentUser(currentUser, activePool, isMockMode);
 }
 
-async function getCurrentManager(currentUser, activePool, isMockMode) {
-  const user = await resolveCurrentUser(currentUser, activePool, isMockMode);
+async function getCurrentManager(currentUser, activePool, isMockMode, lock = false) {
+  const user = await resolveCurrentUser(currentUser, activePool, isMockMode, lock);
   checkManagerPermission(user);
   return user;
 }
@@ -362,7 +363,10 @@ async function getMyRegistrations(userId, customPool = null) {
 
   if (isMockMode) {
     const list = mockRegistrations.filter(r => r.user_id === safeUserId)
-      .map(r => registrationData({ ...r, waitlist_position: mockWaitlistPosition(mockRegistrations, r) }));
+      .map(r => ({
+        ...registrationData({ ...r, waitlist_position: mockWaitlistPosition(mockRegistrations, r) }),
+        attendance_status: visibleAttendanceStatus(r)
+      }));
     return { data: list };
   }
 
@@ -372,6 +376,7 @@ async function getMyRegistrations(userId, customPool = null) {
        r.user_id,
        r.event_id,
        r.status,
+       r.attendance_status,
        r.registered_at,
        r.promoted_at,
        CASE WHEN r.status = 'waitlisted' THEN (
@@ -393,6 +398,7 @@ async function getMyRegistrations(userId, customPool = null) {
   return {
     data: result.rows.map(row => ({
       ...registrationData(row),
+      attendance_status: visibleAttendanceStatus(row),
       event: {
         title: row.title,
         location: row.location,
@@ -443,7 +449,7 @@ async function getEventRegistrations(eventId, currentUser, customPool = null, st
           campus_identity: member?.campus_identity, gender: member?.gender };
       });
     const all = mockRegistrations.filter(r => r.event_id === eventId);
-    return formatRoster(eventId, rows, {
+    return formatRoster(event, rows, {
       capacity: event.capacity ?? null,
       registered_count: all.filter(r => r.status === 'registered').length,
       waitlist_count: all.filter(r => r.status === 'waitlisted').length
@@ -452,7 +458,7 @@ async function getEventRegistrations(eventId, currentUser, customPool = null, st
 
   // 名額摘要（與公開活動 API 相同的人數，不含個資）一併取得，不受 status 篩選影響
   const eventCheck = await activePool.query(
-    `SELECT id, title, manager_id, capacity,
+    `SELECT id, title, manager_id, ends_at, capacity,
        (SELECT count(*) FROM registrations AS c
          WHERE c.event_id = events.id AND c.status = 'registered')::int AS registered_count,
        (SELECT count(*) FROM registrations AS c
@@ -469,6 +475,7 @@ async function getEventRegistrations(eventId, currentUser, customPool = null, st
        r.user_id,
        r.event_id,
        r.status,
+       r.attendance_status,
        r.registered_at,
        r.promoted_at,
        CASE WHEN r.status = 'waitlisted' THEN
@@ -486,17 +493,27 @@ async function getEventRegistrations(eventId, currentUser, customPool = null, st
     [eventId, status ?? null]
   );
 
-  return formatRoster(eventId, result.rows, {
-    capacity: eventCheck.rows[0].capacity ?? null,
-    registered_count: summary?.registered_count ?? 0,
-    waitlist_count: summary?.waitlist_count ?? 0
+  return formatRoster(eventCheck.rows[0], result.rows, {
+    capacity: summary.capacity ?? null,
+    registered_count: summary.registered_count ?? 0,
+    waitlist_count: summary.waitlist_count ?? 0
   });
 }
 
-function formatRoster(eventId, rows, summary = {}) {
+function eventHasEnded(event) {
+  return new Date(event.ends_at ?? NaN).getTime() <= Date.now();
+}
+
+// US-10：只有正式報名者有出席狀態；候補與取消紀錄一律回傳 null
+function visibleAttendanceStatus(row) {
+  return row.status === 'registered' ? row.attendance_status ?? null : null;
+}
+
+function formatRoster(event, rows, summary = {}) {
   const data = rows.map(row => ({
     registration_id: row.id,
     status: row.status,
+    attendance_status: visibleAttendanceStatus(row),
     registered_at: row.registered_at ? new Date(row.registered_at).toISOString() : null,
     promoted_at: row.promoted_at ? new Date(row.promoted_at).toISOString() : null,
     waitlist_position: row.status === 'waitlisted' && row.waitlist_position != null
@@ -511,13 +528,97 @@ function formatRoster(eventId, rows, summary = {}) {
   }));
 
   return {
-    event_id: eventId,
+    event_id: event.id,
+    attendance_open: eventHasEnded(event),
     total_count: data.length,
     capacity: summary.capacity ?? null,
     registered_count: summary.registered_count ?? 0,
     waitlist_count: summary.waitlist_count ?? 0,
     data
   };
+}
+
+async function withAttendanceRegistration(eventId, registrationId, currentUser, database, update, handle) {
+  const pathId = (value, label) => positiveInteger(/^\d+$/.test(String(value)) ? value : NaN, label);
+  const safeEventId = pathId(eventId, '活動編號');
+  const safeRegistrationId = pathId(registrationId, '報名編號');
+  const isMockMode = process.env.USE_MOCK_DB === 'true' || database.isMock;
+
+  const findRegistration = async client => {
+    // 寫入依序鎖定目前角色、活動與報名，避免撤權、改期或取消時使用過期狀態。
+    const user = await getCurrentManager(currentUser, client, isMockMode, !isMockMode);
+    const event = isMockMode
+      ? mockEvents.find(item => item.id === safeEventId)
+      : (await client.query('SELECT id, manager_id, ends_at FROM events WHERE id = $1 FOR SHARE',
+        [safeEventId])).rows[0];
+    checkEventOwner(event, user);
+
+    const registration = isMockMode
+      ? mockRegistrations.find(item => item.id === safeRegistrationId && item.event_id === safeEventId)
+      : (await client.query(
+        `SELECT id, event_id, status, attendance_status FROM registrations
+         WHERE id = $1 AND event_id = $2${update ? ' FOR NO KEY UPDATE' : ''}`,
+        [safeRegistrationId, safeEventId])).rows[0];
+    if (!registration) throw registrationError(404, '找不到該活動的報名紀錄');
+    return handle(client, event, registration, user, isMockMode);
+  };
+
+  if (isMockMode) return findRegistration(database);
+
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const data = await findRegistration(client);
+    await client.query('COMMIT');
+    return data;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function setRegistrationAttendance(eventId, registrationId, currentUser, status, database = pool) {
+  if (status !== 'present' && status !== 'absent') {
+    throw registrationError(400, 'attendance_status 僅允許 present 或 absent');
+  }
+  return withAttendanceRegistration(eventId, registrationId, currentUser, database, true,
+    async (client, event, registration, user, isMockMode) => {
+      if (!eventHasEnded(event)) throw registrationError(409, '活動結束後才能登記出席');
+      if (registration.status !== 'registered') {
+        throw registrationError(409, '僅可登記正式報名者的出席狀態');
+      }
+      const previous = registration.attendance_status ?? null;
+      if (previous !== status) {
+        if (isMockMode) {
+          const changes = mockAttendanceChanges.get(registration) ?? [];
+          changes.unshift({ operator_id: user.id, old_status: previous, new_status: status,
+            changed_at: new Date().toISOString() });
+          mockAttendanceChanges.set(registration, changes);
+          registration.attendance_status = status;
+        } else {
+          await client.query('UPDATE registrations SET attendance_status = $1 WHERE id = $2',
+            [status, registration.id]);
+          await client.query(
+            `INSERT INTO attendance_change_logs (registration_id, operator_id, old_status, new_status)
+             VALUES ($1, $2, $3, $4)`, [registration.id, user.id, previous, status]);
+        }
+      }
+      return { registration_id: registration.id, attendance_status: status };
+    });
+}
+
+async function listAttendanceChanges(eventId, registrationId, currentUser, database = pool) {
+  return withAttendanceRegistration(eventId, registrationId, currentUser, database, false,
+    async (client, event, registration, user, isMockMode) => {
+      const data = isMockMode
+        ? (mockAttendanceChanges.get(registration) ?? []).slice()
+        : (await client.query(
+          `SELECT operator_id, old_status, new_status, changed_at FROM attendance_change_logs
+           WHERE registration_id = $1 ORDER BY id DESC`, [registration.id])).rows;
+      return { registration_id: registration.id, data };
+    });
 }
 
 async function closeDatabase() {
@@ -531,6 +632,8 @@ module.exports = {
   getMyRegistrations,
   getEventRegistrations,
   getManagedEvents,
+  setRegistrationAttendance,
+  listAttendanceChanges,
   closeDatabase,
   mockRegistrations,
   mockUsers

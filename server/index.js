@@ -19,7 +19,9 @@ const {
   getCurrentUser,
   getMyRegistrations,
   getEventRegistrations,
-  getManagedEvents
+  getManagedEvents,
+  setRegistrationAttendance,
+  listAttendanceChanges
 } = require('./registration-service');
 const {
   setEventManagerPermission,
@@ -303,13 +305,14 @@ app.put(
 // ==========================================
 
 // 3.2 查看自己的報名紀錄 (需登入)
-app.get('/api/users/me/registrations', authenticateToken, async (req, res) => {
+app.get('/api/users/me/registrations', privateResponse, authenticateToken, async (req, res) => {
   try {
     const result = await getMyRegistrations(req.user.id);
     res.json(result);
   } catch (error) {
     console.error('查詢個人報名紀錄失敗：', error.message);
-    res.status(error.statusCode || 500).json({ error: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ error: status >= 500 ? '查詢個人報名紀錄失敗' : error.message });
   }
 });
 
@@ -406,6 +409,18 @@ app.get('/api/events/:id/registrations', privateResponse, authenticateToken, asy
     }
   }
 );
+
+// US-10：活動結束後登記，並依活動歸屬查閱出席異動。
+const attendancePath = '/api/events/:id/registrations/:registrationId/attendance';
+app.patch(attendancePath, privateResponse, authenticateToken, adminRoute(async req => ({
+  message: '出席狀態已儲存',
+  data: await setRegistrationAttendance(
+    req.params.id, req.params.registrationId, req.user, req.body?.attendance_status
+  )
+}), '儲存出席狀態失敗，請稍後再試'));
+
+app.get(`${attendancePath}/changes`, privateResponse, authenticateToken, adminRoute(req =>
+  listAttendanceChanges(req.params.id, req.params.registrationId, req.user), '查詢出席異動紀錄失敗'));
 
 // 全域錯誤處理 (符合統一錯誤回傳格式: { "error": "..." })
 app.use((err, req, res, next) => {

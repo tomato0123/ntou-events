@@ -10,6 +10,7 @@
   const count = byId('roster-count');
   const region = byId('roster-region');
   const session = window.NtouSession;
+  const attendanceLabels = { present: '出席', absent: '缺席' };
   const dateFormat = new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hour12: false
@@ -67,20 +68,30 @@
     byId('sign-out').hidden = true;
     notice('請先登入具有活動管理權限的帳號，再查看報名名單。');
   }
-  async function requestJson(path, request) {
-    const timeout = setTimeout(() => request.controller.abort(), 15000);
+  async function requestJson(path, request, options = {}) {
+    const pageSignal = request.controller.signal;
+    const fetchController = new AbortController();
+    const abort = () => fetchController.abort();
+    pageSignal.addEventListener('abort', abort, { once: true });
+    if (pageSignal.aborted) abort();
+    const timeout = setTimeout(abort, 15000);
     try {
       const response = await fetch(`${window.NtouConfig.apiBase}${path}`, {
-        headers: { Authorization: `Bearer ${request.token}` },
-        signal: request.controller.signal, cache: 'no-store'
+        ...options,
+        headers: { Authorization: `Bearer ${request.token}`, ...options.headers },
+        signal: fetchController.signal, cache: 'no-store'
       });
       if (!response.ok) {
-        const error = new Error('request failed');
+        const json = await response.json().catch(() => null);
+        const error = new Error(typeof json?.error === 'string' ? json.error : '');
         error.status = response.status;
         throw error;
       }
       return await response.json();
-    } finally { clearTimeout(timeout); }
+    } finally {
+      clearTimeout(timeout);
+      pageSignal.removeEventListener('abort', abort);
+    }
   }
   function failure(error, request) {
     if (!current(request)) return;
@@ -131,6 +142,86 @@
     } catch (error) { failure(error, request); }
     finally { if (current(request)) region.setAttribute('aria-busy', 'false'); }
   }
+
+  function attendanceCell(record, eventId, attendanceOpen, request) {
+    const cell = document.createElement('td');
+    if (record.status !== 'registered') {
+      cell.textContent = '—';
+      return cell;
+    }
+
+    let saved = record.attendance_status ?? '';
+    if (!attendanceOpen) {
+      cell.textContent = attendanceLabels[saved] ?? '未登記';
+      return cell;
+    }
+
+    const form = document.createElement('form');
+    form.className = 'attendance-form';
+    const select = document.createElement('select');
+    const name = record.user.name || `報名編號 ${record.registration_id}`;
+    select.setAttribute('aria-label', `${name}的出席狀態`);
+    const unrecorded = new Option('未登記', '');
+    unrecorded.disabled = true;
+    if (!saved) select.append(unrecorded);
+    select.append(...Object.entries(attendanceLabels).map(([value, label]) => new Option(label, value)));
+    select.value = saved;
+
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.className = 'button button-small button-outline';
+    save.textContent = '儲存';
+    save.setAttribute('aria-label', `儲存${name}的出席狀態`);
+    save.disabled = true;
+
+    const feedback = document.createElement('p');
+    feedback.className = 'attendance-feedback';
+    feedback.setAttribute('role', 'status');
+    select.addEventListener('change', () => {
+      save.disabled = select.value === saved;
+      feedback.textContent = '';
+    });
+    form.addEventListener('submit', async submit => {
+      submit.preventDefault();
+      const status = select.value;
+      if (!current(request) || save.disabled || !status) return;
+      select.disabled = true;
+      save.disabled = true;
+      feedback.dataset.kind = 'info';
+      feedback.textContent = '儲存中…';
+      try {
+        const json = await requestJson(`/events/${eventId}/registrations/${record.registration_id}/attendance`, request, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ attendance_status: status })
+        });
+        if (!current(request)) return;
+        if (json.data?.registration_id !== record.registration_id || json.data.attendance_status !== status) {
+          throw new Error();
+        }
+        saved = status;
+        unrecorded.remove();
+        feedback.textContent = `已儲存為${attendanceLabels[status]}。`;
+      } catch (error) {
+        if (!current(request)) return;
+        if (error.status === 401 || error.status === 403) {
+          failure(error, request);
+          return;
+        }
+        feedback.dataset.kind = 'error';
+        feedback.textContent = error.status >= 400 && error.status < 500 && error.message
+          ? error.message : '無法確認儲存結果，請重試。';
+      } finally {
+        if (current(request)) {
+          select.disabled = false;
+          save.disabled = select.value === saved;
+        }
+      }
+    });
+    form.append(select, save, feedback);
+    cell.append(form);
+    return cell;
+  }
+
   // US-11：候補顯示順位；由候補遞補的正式報名另外標示
   function statusText(record) {
     if (record.status === 'waitlisted') return record.waitlist_position ? `候補第 ${record.waitlist_position} 位` : '候補中';
@@ -162,6 +253,8 @@
         return;
       }
       const identities = { student: '學生', teacher: '教師', staff: '行政人員' };
+      const attendanceOpen = json.attendance_open === true;
+      byId('attendance-hint').hidden = attendanceOpen || !json.data.some(r => r.status === 'registered');
       const rows = json.data.map(record => {
         const tr = document.createElement('tr');
         const values = [record.registration_id, record.user.name, record.user.email,
@@ -178,6 +271,7 @@
           } else td.textContent = text;
           tr.append(td);
         });
+        tr.append(attendanceCell(record, event.id, attendanceOpen, request));
         return tr;
       });
       body.replaceChildren(...rows);

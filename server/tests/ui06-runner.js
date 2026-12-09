@@ -34,6 +34,28 @@
     check(el('roster-body').textContent.includes('<img src=x onerror=alert(1)>') && !el('roster-body').querySelector('img'), '姓名以純文字顯示，不能注入 HTML');
     check(el('roster-body').textContent.includes('未提供') && el('roster-body').textContent.includes('學生'), '缺漏欄位與校園身分中文顯示');
     check(el('roster-body').textContent.includes('08:00'), '報名時間以 Asia/Taipei 顯示');
+    const attendance = () => el('roster-body').querySelector('.attendance-form');
+    const setAttendance = status => {
+      const field = attendance().querySelector('select');
+      field.value = status;
+      field.dispatchEvent(new win.Event('change'));
+    };
+    check(attendance().querySelector('select').value === '' &&
+      el('roster-body').children[1].lastElementChild.textContent === '—', '未登記與取消報名分開顯示');
+    setAttendance('present');
+    await mode('error');
+    attendance().querySelector('button').click();
+    await wait(() => attendance().textContent.includes('請重試'));
+    check(!attendance().querySelector('button').disabled, '出席儲存失敗後可重試');
+    await mode('normal');
+    attendance().querySelector('button').click();
+    await wait(() => attendance().textContent.includes('已儲存為出席'));
+    setAttendance('absent');
+    attendance().querySelector('button').click();
+    await wait(() => attendance().textContent.includes('已儲存為缺席'));
+    el('refresh-roster').click();
+    await wait(() => settled() && rows() === 3);
+    check(attendance().querySelector('select').value === 'absent', '出席更正於重新整理後仍顯示');
     select('registration-status', 'cancelled');
     check(rows() === 0, '篩選請求開始即清除舊名單');
     await wait(() => settled() && rows() === 1);
@@ -56,6 +78,7 @@
     await login('other');
     await wait(() => settled() && el('managed-event').value === '203');
     check(el('managed-event').options.length === 1, '切換帳號後清除前一帳號活動與名單');
+    check(rows() === 1 && !attendance() && !el('attendance-hint').hidden, '未結束的活動無登記入口');
     await login('user');
     await wait(() => settled() && el('roster-message').textContent.includes('沒有查看'));
     check(rows() === 0 && el('managed-event').disabled, '一般使用者 403 不顯示資料');
