@@ -218,7 +218,7 @@
   // 分類顯示名稱來自 GET /api/categories；取不到時退回顯示分類代碼，不影響頁面其他內容。
   let categoryLabelsPromise = null;
   function loadCategoryLabels() {
-    categoryLabelsPromise ||= fetch(`${API_BASE}/categories`, { signal: AbortSignal.timeout(5000) })
+    categoryLabelsPromise ||= fetch(`${API_BASE}/categories`)
       .then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then(({ data }) => new Map(data.map(({ value, label }) => [value, label])))
       .catch(err => { console.warn('取得活動分類失敗：', err); return new Map(); });

@@ -17,6 +17,7 @@ const sampleEvent = {
   title: '海大校園搖滾音樂祭：海風之夜',
   description: '活動內容、參加方式及注意事項',
   location: '展示廳前廣場',
+  category: '教育',
   organizer: '熱音社 × 學生會',
   manager_id: 10,
   starts_at: '2030-05-20T10:00:00Z',
@@ -52,6 +53,7 @@ test('UI 靜態結構：event-detail.html 與 event-detail.css 具備線框圖�
     'event-organizer',
     'event-time',
     'event-location',
+    'event-category',
     'event-reg-period',
     'event-description',
     'event-status-text',
@@ -125,7 +127,7 @@ async function runEventJsInDom({ search = '?id=101', token = '', fetchHandler })
   const ids = [
     'page-loading', 'page-error', 'page-error-text', 'event-detail-box',
     'poster-title', 'event-title', 'event-organizer', 'event-time',
-    'event-location', 'event-reg-period', 'event-description',
+    'event-location', 'event-category' ,'event-reg-period', 'event-description',
     'event-status-text', 'register-btn', 'status-message-box'
   ];
 
@@ -223,6 +225,7 @@ for (const scenario of [
     assert.equal(dom['#event-detail-box'].hidden, false, '應顯示活動詳情主卡片');
     assert.equal(dom['#event-title'].textContent, scenario.event.title);
     assert.equal(dom['#event-location'].textContent, scenario.event.location);
+    assert.equal(dom['#event-category'].textContent, scenario.event.category, '分類尚未載入名稱前應先顯示分類代碼');
     assert.equal(dom['#event-status-text'].textContent, scenario.expectStatus);
     assert.equal(dom['#register-btn'].disabled, !scenario.expectOpen);
 
