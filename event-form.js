@@ -277,7 +277,13 @@ form.addEventListener('submit', async event => {
     fillForm(saved);
     setEditing(saved.id);
     await refreshOptions();
-    setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}。`);
+    // US-09：修改了名稱、時間或地點時，後端會通知已報名者並回傳人數
+    const notified = isEdit && saved.changed_fields?.length
+      ? (saved.notified_count > 0
+        ? `已發送站內通知給 ${saved.notified_count} 位報名者。`
+        : '目前沒有有效報名者，未發送通知。')
+      : '';
+    setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}。${notified}`);
   } catch (error) {
     if (error.status === 401) {
       saveAuth(null);
