@@ -13,10 +13,19 @@ const {
 const { setMailer } = require('../waitlist');
 const { createRegisterForEventHandler, createCancelRegistrationHandler } = require('../index');
 
+// US-03 起報名須在公開且開放期間內：活動以「現在」為基準，報名中、尚未開始
+const hours = h => new Date(Date.now() + h * 3600e3).toISOString();
 const base = {
   title: '名額測試', description: '測試', location: '電資大樓 302',
-  starts_at: '2030-01-01T10:00:00Z', ends_at: '2030-01-01T12:00:00Z',
-  registration_opens_at: '2029-12-01T00:00:00Z', registration_closes_at: '2029-12-31T00:00:00Z'
+  starts_at: hours(48), ends_at: hours(50),
+  registration_opens_at: hours(-24), registration_closes_at: hours(24)
+};
+// SQL 路徑鎖定活動列時回傳的欄位（公開、報名中）
+const openEvent = {
+  is_published: true,
+  registration_opens_at: new Date(base.registration_opens_at),
+  registration_closes_at: new Date(base.registration_closes_at),
+  starts_at: new Date(base.starts_at)
 };
 const manager = { id: 10, role: 'event_manager' };
 
@@ -102,22 +111,22 @@ test('模擬資料：額滿轉候補、依序遞補並通知，名額欄位正�
   assert.deepEqual([roster.capacity, roster.registered_count, roster.waitlist_count], [2, 2, 0]);
 
   // 名額不可低於目前正式人數；調高後自動遞補
-  await assert.rejects(updateEvent(201, { ...base, capacity: 1 }, manager), { statusCode: 409 });
+  await assert.rejects(updateEvent(201, { ...base, is_published: true, capacity: 1 }, manager), { statusCode: 409 });
   await registerForEvent(4, 201); // 重新報名 → 候補第 1 順位
-  await updateEvent(201, { ...base, capacity: 3 }, manager);
+  await updateEvent(201, { ...base, is_published: true, capacity: 3 }, manager);
   event = await getEventById(201);
   assert.deepEqual([event.registered_count, event.waitlist_count, event.remaining_spots], [3, 0, 0]);
   assert.equal(sent.at(-1).to, 'u4@mail.ntou.edu.tw');
 
   // 改為不限名額：之後都直接正式報名
-  await updateEvent(201, { ...base, capacity: null }, manager);
+  await updateEvent(201, { ...base, is_published: true, capacity: null }, manager);
   assert.equal((await registerForEvent(1, 201)).status, 'registered');
 });
 
 test('SQL：額滿時鎖定活動列後寫入候補並回傳順位', async () => {
   const fixture = transactionDatabase([
     { rowCount: 1, rows: [{ email_verified_at: new Date() }] },
-    { rowCount: 1, rows: [{ id: 101, capacity: 2 }] },
+    { rowCount: 1, rows: [{ ...openEvent, capacity: 2 }] },
     { rowCount: 1, rows: [{ registered_count: 2, mine: null }] },
     { rowCount: 1, rows: [{ id: 9, user_id: 7, event_id: 101, status: 'waitlisted', registered_at: new Date() }] },
     { rowCount: 1, rows: [{ position: 3 }] }
@@ -135,7 +144,7 @@ test('SQL：額滿時鎖定活動列後寫入候補並回傳順位', async () =>
 test('SQL：已有候補紀錄再報名回傳 409 且不寫入', async () => {
   const fixture = transactionDatabase([
     { rowCount: 1, rows: [{ email_verified_at: new Date() }] },
-    { rowCount: 1, rows: [{ id: 101, capacity: 2 }] },
+    { rowCount: 1, rows: [{ ...openEvent, capacity: 2 }] },
     { rowCount: 1, rows: [{ registered_count: 2, mine: 'waitlisted' }] }
   ]);
   await assert.rejects(registerForEvent(7, 101, fixture.database),
@@ -148,7 +157,7 @@ test('SQL：正式報名者取消後在同一交易遞補，提交後才寄通�
   const sent = captureMail();
   const fixture = transactionDatabase([
     { rowCount: 1, rows: [{ event_id: 101 }] },
-    { rowCount: 1, rows: [{ id: 101 }] },
+    { rowCount: 1, rows: [openEvent] },
     { rowCount: 1, rows: [{ status: 'registered' }] },
     { rowCount: 1, rows: [{ id: 501, user_id: 7, event_id: 101, status: 'cancelled', registered_at: new Date() }] },
     { rowCount: 1, rows: [{ id: 502 }] },
@@ -174,7 +183,7 @@ test('SQL：通知寄送失敗不影響已提交的取消與遞補', async () =>
   setMailer(async () => { throw new Error('smtp down'); });
   const fixture = transactionDatabase([
     { rowCount: 1, rows: [{ event_id: 101 }] },
-    { rowCount: 1, rows: [{ id: 101 }] },
+    { rowCount: 1, rows: [openEvent] },
     { rowCount: 1, rows: [{ status: 'registered' }] },
     { rowCount: 1, rows: [{ id: 501, user_id: 7, event_id: 101, status: 'cancelled', registered_at: new Date() }] },
     { rowCount: 1, rows: [{ id: 502 }] },

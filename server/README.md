@@ -8,17 +8,17 @@
 舊活動的負責人先保持 NULL，僅 admin 可查名單，待團隊逐筆指定。
 既有資料庫須先執行 `../database/add_events_manager_id.sql`，再啟動更新後的後端。
 在本目錄執行 `npm.cmd run test:us08` 可驗證歸屬限制，不會寫入真實資料庫。
-規格、遷移與原型登入限制請見 [活動負責人規格](../docs/event-ownership.md)。
+活動負責人欄位與遷移請見 [活動負責人規格](../docs/event-ownership.md)。
 
 US-08 名單 API 已改為每次查核資料庫目前角色；回應為 `{event_id,total_count,data}`，支援 `status=registered|cancelled`，活動 ID 嚴格限制為正 INTEGER。
-測試使用 mock／注入 pool；正式登入及真實 PostgreSQL 整合驗證仍待完成。UI-06 頁面與串接契約見 [UI-06 文件](../docs/ui-06.md)。
+US-08 的自動測試使用 mock 與注入的資料庫連線池。帳密登入與名單頁的串接方式見 [UI-06 文件](../docs/ui-06.md)。
 遷移前後可用 `../database/verify_events_manager_id.sql` 唯讀檢查欄位與外鍵。
 舊的 `test:us05`／`registrations-check.js` 會寫入現有資料庫，不應在正式資料上執行。
 
 ## UI-06 名單頁
 
 啟動本伺服器後開啟 `/manager.html`；頁面使用 `/api/manage/events` 取得後端授權過濾的活動選單，再呼叫既有名單 API。首頁也提供「活動管理」入口。
-正式登入仍待 US-02 串接；頁面沒有測試登入入口。執行 `npm.cmd run test:ui06` 驗證後端，`npm.cmd run preview:ui06` 啟動獨立 mock 預覽（8126 埠），開啟 `/preview` 或 `/__test__/runner` 驗證前端。
+頁面使用 US-02 帳密登入。執行 `npm.cmd run test:ui06` 驗證後端，或以 `npm.cmd run preview:ui06` 啟動獨立 mock 預覽（8126 埠），再開啟 `/preview` 或 `/__test__/runner` 驗證前端。
 
 ## 第一次使用
 
@@ -61,7 +61,7 @@ node --env-file=.env index.js
 - **欄位檢核**：
   - 必填欄位：`title`（活動名稱）、`description`（說明）、`location`（地點）、`starts_at`（開始時間）、`ends_at`（結束時間）。缺漏時回傳 `400 Bad Request`。
   - 時間邏輯：檢查時間格式是否符合 ISO 8601，且 `ends_at` 必須晚於 `starts_at`。
-  - 報名期間（若有設定）：報名截止時間需晚於報名開始時間，且不可晚於活動結束時間。
+  - 報名期間為必填。報名截止時間須晚於報名開始時間，且不得晚於活動開始時間。
 
 ### 相關檔案
 - `event-service.js`：活動欄位驗證、權限判斷與資料庫/儲存操作。
@@ -118,10 +118,12 @@ Authorization: Bearer <jwt>
 ```
 
 - 報名成功回傳 `201` 與 `{ "message": "報名成功", "data": ... }`。
+- 已驗證校園 Email 才能報名，未驗證回傳 `403`。活動不存在或未公開回傳 `404`。
+- 報名開放當下即可報名。尚未開放、已達報名截止時間或活動已開始時回傳 `409`。
 - 同一使用者重複有效報名回傳 `409`。
-- 取消只會更新登入者本人且仍為 `registered` 的紀錄。
+- 活動開始前，登入者可取消本人仍為 `registered` 的報名，即使報名已截止。活動開始後回傳 `409`。
 - 別人的、已取消或不存在的報名均回傳 `404`。
-- 取消後保留歷史紀錄，並可再次報名。
+- 取消後保留歷史紀錄，符合報名資格時可再次報名。
 
 既有資料庫請先備份，再執行
 `../database/add_registrations_one_active.sql` 建立防重複有效報名索引。
@@ -153,6 +155,22 @@ Content-Type: application/json
 - 目前不寄真實信件：驗證連結印在後端主控台（`MAIL_TRANSPORT=console`）。
 - 既有資料庫先備份，再執行 `database/add_auth_email_verification.sql`。
 - 第一位系統管理員需在資料庫手動設定。完整說明見 [帳號功能文件](../docs/auth-login.md)。
+
+### 從原型登入切換共用測試環境
+
+先停用舊後端並備份測試資料庫。以下命令適用於已具備活動負責人、報名期間和公開狀態欄位的既有資料庫。
+先確認 PostgreSQL 連線設定（`PGHOST`、`PGPORT`、`PGDATABASE`、`PGUSER`）指向共用測試庫，再從專案根目錄執行：
+
+```powershell
+psql -X -v ON_ERROR_STOP=1 `
+  -f database/add_auth_email_verification.sql `
+  -f database/add_registrations_one_active.sql `
+  -f database/add_role_change_logs.sql
+```
+
+若遷移因正規化後的 Email 或有效報名重複而停止，先確認要保留的資料，再重跑。各腳本可重複執行。新建空白資料庫使用 `database/schema.sql`。
+
+換發至少 32 字元的隨機 `JWT_SECRET`，更新共用環境的每個後端實例後啟動新版。原型 Token 缺少新版的簽發者欄位，應在 `GET /api/users/me` 收到 `401`。使用正式測試帳密重新登入後，應能讀取本人資料，再以管理員驗證權限管理畫面。
 
 ## UI-07：使用者權限管理
 

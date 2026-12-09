@@ -87,6 +87,7 @@ for (const scenario of [
 
 test('HTTP：建立者綁定及不同角色／舊活動／不存在活動的歸屬限制', async t => {
   process.env.USE_MOCK_DB = 'true';
+  process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
   mockUsers.push({ ...owner }, { ...other }, { ...admin }, { id: 40, role: 'user' });
   const app = require('../index');
   const { generateToken } = require('../auth-middleware');

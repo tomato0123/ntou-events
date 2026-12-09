@@ -2,7 +2,7 @@
 // 目前提供「主控台模式」（MAIL_TRANSPORT=console，預設）：不寄出真實信件，
 // 而是把收件者與驗證連結印在後端主控台，供本機開發與測試使用。
 // 正式 SMTP 需小組提供主機與寄件者後再接上（可沿用 loginAndRegist 分支的 nodemailer adapter），
-// 介面不變：createMailer() 回傳 async ({ to, subject, text }) => void，失敗時丟出錯誤。
+// console 模式回傳 'console'；未回傳狀態代表已寄送，失敗時丟出錯誤。
 
 // 最近寄出的信件（只保留在記憶體，供本機預覽與測試讀取）
 const sentMails = [];
@@ -12,11 +12,16 @@ function createConsoleMailer() {
     sentMails.push({ ...message, sent_at: new Date().toISOString() });
     if (sentMails.length > 50) sentMails.shift();
     console.log(`\n[Email｜開發模式，未實際寄出]\n收件者：${message.to}\n主旨：${message.subject}\n${message.text}\n`);
+    return 'console';
   };
 }
 
+function getMailTransport(env = process.env) {
+  return (env.MAIL_TRANSPORT || 'console').toLowerCase();
+}
+
 function createMailer(env = process.env) {
-  const transport = (env.MAIL_TRANSPORT || 'console').toLowerCase();
+  const transport = getMailTransport(env);
   if (transport === 'console') return createConsoleMailer();
   // 尚未支援的寄送方式一律回報失敗，帳號仍會建立，使用者可稍後重寄
   return async () => {
@@ -24,4 +29,4 @@ function createMailer(env = process.env) {
   };
 }
 
-module.exports = { createMailer, sentMails };
+module.exports = { createMailer, getMailTransport, sentMails };

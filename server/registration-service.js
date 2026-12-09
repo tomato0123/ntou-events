@@ -51,6 +51,34 @@ function duplicateError(existingStatus) {
   return error;
 }
 
+function registrationError(statusCode, message) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+function checkRegistrationWindow(event, now) {
+  if (event?.is_published !== true) {
+    throw registrationError(404, '找不到該活動');
+  }
+
+  const opensAt = new Date(event.registration_opens_at ?? NaN).getTime();
+  const closesAt = new Date(event.registration_closes_at ?? NaN).getTime();
+  const startsAt = new Date(event.starts_at ?? NaN).getTime();
+  if (![opensAt, closesAt, startsAt].every(Number.isFinite)) {
+    throw registrationError(409, '活動尚未設定完整報名期間');
+  }
+  if (now < opensAt) throw registrationError(409, '活動尚未開放報名');
+  if (now >= startsAt) throw registrationError(409, '活動已開始，無法報名');
+  if (now >= closesAt) throw registrationError(409, '活動報名已截止');
+}
+
+function checkCancellationWindow(event, now) {
+  const startsAt = new Date(event.starts_at ?? NaN).getTime();
+  if (!Number.isFinite(startsAt)) {
+    throw registrationError(409, '活動尚未設定開始時間，無法取消報名');
+  }
+  if (now >= startsAt) throw registrationError(409, '活動已開始，無法取消報名');
+}
+
 function checkManagerPermission(currentUser) {
   if (!currentUser) {
     const error = new Error('未登入或憑證無效');
@@ -143,17 +171,15 @@ async function registerForEvent(userId, eventId, customPool = null) {
     // US-02／BFR-03：須完成校園 Email 驗證才能報名
     const member = mockUsers.find(user => user.id === safeUserId);
     if (!member) {
-      throw Object.assign(new Error('登入帳號不存在或已失效'), { statusCode: 401 });
+      throw registrationError(401, '登入帳號不存在或已失效');
     }
     if (!member.email_verified_at) {
-      throw Object.assign(new Error('請先完成校園 Email 驗證才能報名活動'), { statusCode: 403 });
+      throw registrationError(403, '請先完成校園 Email 驗證才能報名活動');
     }
     const event = mockEvents.find(item => item.id === safeEventId);
-    if (!event) {
-      const error = new Error('找不到該活動');
-      error.statusCode = 404;
-      throw error;
-    }
+    const now = Date.now();
+    // US-03：公開狀態與報名期間；US-11：正式或候補都算重複
+    checkRegistrationWindow(event, now);
     const existing = mockRegistrations.find(registration =>
       registration.user_id === safeUserId &&
       registration.event_id === safeEventId &&
@@ -169,7 +195,7 @@ async function registerForEvent(userId, eventId, customPool = null) {
       user_id: safeUserId,
       event_id: safeEventId,
       status: capacity === null || registeredCount < capacity ? 'registered' : 'waitlisted',
-      registered_at: new Date().toISOString(),
+      registered_at: new Date(now).toISOString(),
       promoted_at: null
     };
     mockRegistrations.push(registration);
@@ -186,22 +212,21 @@ async function registerForEvent(userId, eventId, customPool = null) {
       [safeUserId]
     )).rows[0];
     if (!member) {
-      throw Object.assign(new Error('登入帳號不存在或已失效'), { statusCode: 401 });
+      throw registrationError(401, '登入帳號不存在或已失效');
     }
     if (!member.email_verified_at) {
-      throw Object.assign(new Error('請先完成校園 Email 驗證才能報名活動'), { statusCode: 403 });
+      throw registrationError(403, '請先完成校園 Email 驗證才能報名活動');
     }
-    // US-11：鎖定活動列，讓同一活動的報名、取消與遞補依序判斷名額，避免併發超額（NFR-05）
-    const eventResult = await client.query(
-      'SELECT id, capacity FROM events WHERE id = $1 FOR UPDATE',
+    // 鎖定活動列：避免檢查後、寫入前被改期或下架（US-03），
+    // 並讓同一活動的報名、取消與遞補依序判斷名額，避免併發超額（US-11／NFR-05）。
+    // 名額判斷需要互斥，所以用 FOR UPDATE（FOR SHARE 允許兩筆報名同時讀到同一個剩餘名額）。
+    const event = (await client.query(
+      `SELECT is_published, registration_opens_at, registration_closes_at, starts_at, capacity
+       FROM events WHERE id = $1 FOR UPDATE`,
       [safeEventId]
-    );
-    if (eventResult.rowCount === 0) {
-      const error = new Error('找不到該活動');
-      error.statusCode = 404;
-      throw error;
-    }
-    const capacity = eventResult.rows[0].capacity ?? null;
+    )).rows[0];
+    checkRegistrationWindow(event, Date.now());
+    const capacity = event.capacity ?? null;
 
     const counts = (await client.query(
       `SELECT count(*) FILTER (WHERE status = 'registered')::int AS registered_count,
@@ -234,13 +259,11 @@ async function registerForEvent(userId, eventId, customPool = null) {
     await client.query('COMMIT');
     return registrationData(row);
   } catch (error) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
     if (error.statusCode) throw error;
     if (error.code === '23505') throw duplicateError('registered');
     if (error.code === '23503') {
-      const missing = new Error('找不到使用者或活動');
-      missing.statusCode = 404;
-      throw missing;
+      throw registrationError(404, '找不到使用者或活動');
     }
     throw error;
   } finally {
@@ -265,7 +288,10 @@ async function cancelMyRegistration(userId, registrationId, customPool = null) {
       item.id === safeRegistrationId &&
       item.user_id === safeUserId &&
       ACTIVE_STATUSES.includes(item.status));
-    if (!registration) throw notFound();
+    const event = registration && mockEvents.find(item => item.id === registration.event_id);
+    if (!event) throw notFound();
+    // US-04：活動開始前才能取消（正式報名與候補相同）
+    checkCancellationWindow(event, Date.now());
     const previousStatus = registration.status;
     registration.status = 'cancelled';
     // US-11：正式報名者取消後，由第一順位候補者遞補
@@ -288,7 +314,12 @@ async function cancelMyRegistration(userId, registrationId, customPool = null) {
     )).rows[0];
     if (!target) throw notFound();
     // 與報名相同先鎖活動列，再鎖報名列（固定鎖定順序，避免死結）
-    await client.query('SELECT id FROM events WHERE id = $1 FOR UPDATE', [target.event_id]);
+    const event = (await client.query(
+      'SELECT starts_at FROM events WHERE id = $1 FOR UPDATE',
+      [target.event_id]
+    )).rows[0];
+    // US-04：活動開始前才能取消
+    checkCancellationWindow(event, Date.now());
     const current = (await client.query(
       `SELECT status FROM registrations
        WHERE id = $1 AND user_id = $2 AND status IN ('registered', 'waitlisted')
@@ -313,7 +344,7 @@ async function cancelMyRegistration(userId, registrationId, customPool = null) {
     await client.query('COMMIT');
     data = { ...registrationData(result.rows[0]), previous_status: current.status };
   } catch (error) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();

@@ -3,12 +3,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { randomBytes } = require('node:crypto');
+const jwt = require('jsonwebtoken');
 
 process.env.USE_MOCK_DB = 'true';
+process.env.JWT_SECRET = randomBytes(32).toString('hex');
 process.env.ALLOWED_CAMPUS_EMAIL_DOMAINS = 'mail.ntou.edu.tw,ntou.edu.tw';
 process.env.PUBLIC_APP_URL = 'http://127.0.0.1:8000';
+process.env.MAIL_TRANSPORT = 'console';
 const app = require('../index');
-const { hashPassword, verifyPassword, mockVerificationTokens } = require('../auth-service');
+const { hashPassword, verifyPassword, verifyEmail, mockVerificationTokens } = require('../auth-service');
 const { sentMails } = require('../mail-adapter');
 const { mockUsers, mockRegistrations } = require('../registration-service');
 const { mockEvents } = require('../event-service');
@@ -32,8 +36,12 @@ test.beforeEach(() => {
   sentMails.length = 0;
   mockRegistrations.length = 0;
   mockEvents.length = 0;
+  const now = Date.now();
   mockEvents.push({ id: 301, title: '測試活動', description: '說明', location: '教室',
-    starts_at: '2030-01-10T10:00:00Z', ends_at: '2030-01-10T12:00:00Z', is_published: true, manager_id: null });
+    registration_opens_at: new Date(now - 60000).toISOString(),
+    registration_closes_at: new Date(now + 60000).toISOString(),
+    starts_at: new Date(now + 120000).toISOString(), ends_at: new Date(now + 180000).toISOString(),
+    is_published: true, manager_id: null });
 });
 
 const post = (path, body, token) => fetch(`${base}${path}`, {
@@ -55,11 +63,13 @@ test('密碼以 scrypt 加鹽雜湊保存，可驗證且每次雜湊不同', asy
   assert.equal(await verifyPassword('wrong-password', a), false);
 });
 
-test('註冊：校園 Email 建立一般使用者並寄出驗證信，不回傳密碼雜湊', async () => {
+test('註冊：校園 Email 建立一般使用者並提示到主控台查看驗證連結', async () => {
   const res = await post('/auth/register', { ...student, role: 'admin' });
   assert.equal(res.status, 201);
   const body = await res.json();
-  assert.equal(body.verification_email.status, 'sent');
+  assert.equal(body.verification_email.status, 'console');
+  assert.match(body.message, /請到後端主控台查看驗證連結/);
+  assert.doesNotMatch(body.message, /已寄/);
   assert.equal(body.data.role, 'user', '不可透過註冊取得管理權限');
   assert.equal(body.data.email, 'ming@mail.ntou.edu.tw', 'Email 去空白並轉小寫');
   assert.equal(body.data.email_verified, false);
@@ -118,6 +128,18 @@ test('登入：密碼錯誤與帳號不存在回傳相同訊息；正確時取�
   assert.equal((await get('/users/me')).status, 401);
 });
 
+test('登入切換：同一測試密鑰簽發的原型 Token 回傳 401，正式登入後可查詢帳號', async () => {
+  const registration = await post('/auth/register', student);
+  const { data: user } = await registration.json();
+  const prototypeToken = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+  assert.equal((await get('/users/me', prototypeToken)).status, 401);
+
+  const session = await loginToken();
+  const currentUser = await get('/users/me', session);
+  assert.equal(currentUser.status, 200);
+  assert.equal((await currentUser.json()).id, user.id);
+});
+
 test('US-02／US-03：未驗證不可報名；驗證後同一 Token 可報名，重複報名 409', async () => {
   await post('/auth/register', student);
   const token = await loginToken();
@@ -130,8 +152,22 @@ test('US-02／US-03：未驗證不可報名；驗證後同一 Token 可報名，
   assert.equal(verified.status, 200);
   assert.equal((await (await get('/users/me', token)).json()).email_verified, true);
 
-  assert.equal((await post('/events/301/register', {}, token)).status, 201);
+  mockEvents[0].is_published = false;
+  assert.equal((await post('/events/301/register', {}, token)).status, 404);
+  assert.equal(mockRegistrations.length, 0);
+  mockEvents[0].is_published = true;
+
+  const registered = await post('/events/301/register', {}, token);
+  assert.equal(registered.status, 201);
+  const { data: registration } = await registered.json();
   assert.equal((await post('/events/301/register', {}, token)).status, 409);
+
+  mockEvents[0].starts_at = new Date(Date.now() - 1).toISOString();
+  const cancellation = await fetch(`${base}/users/me/registrations/${registration.id}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(cancellation.status, 409);
+  assert.equal(mockRegistrations[0].status, 'registered');
 });
 
 test('驗證連結：無效 400、已使用 409、過期 410', async () => {
@@ -147,6 +183,24 @@ test('驗證連結：無效 400、已使用 409、過期 410', async () => {
   assert.equal((await post('/auth/verify-email', { token: lastLinkToken() })).status, 410);
 });
 
+test('PostgreSQL 驗證先鎖帳號，再重新檢查驗證碼是否已被重寄作廢', async () => {
+  const calls = [];
+  const client = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes('FOR UPDATE OF u')) return { rows: [{ id: 7 }] };
+      if (sql.includes('AS expired')) return { rows: [{ id: 1, used_at: null, expired: true }] };
+    },
+    release() { calls.push({ sql: 'RELEASE' }); }
+  };
+
+  await assert.rejects(verifyEmail('A'.repeat(43), { connect: async () => client }), { statusCode: 410 });
+  assert.deepEqual(calls.map(({ sql }) => sql.split(/\s/)[0]), ['BEGIN', 'SELECT', 'SELECT', 'ROLLBACK', 'RELEASE']);
+  assert.match(calls[1].sql, /FOR UPDATE OF u/);
+  assert.match(calls[2].sql, /AS expired[\s\S]*FOR UPDATE$/);
+  assert.equal(calls[2].params[1], 7);
+});
+
 test('重寄驗證信：60 秒冷卻、舊連結作廢、帳號不存在也回傳相同訊息', async () => {
   await post('/auth/register', student);
   const oldToken = lastLinkToken();
@@ -158,13 +212,19 @@ test('重寄驗證信：60 秒冷卻、舊連結作廢、帳號不存在也回�
   mockVerificationTokens.forEach(item => { item.created_at -= 61 * 1000; });
   const resent = await post('/auth/resend-verification', { email: student.email });
   assert.equal(resent.status, 202);
+  const resentBody = await resent.json();
+  assert.match(resentBody.message, /請到後端主控台查看驗證連結/);
+  assert.doesNotMatch(resentBody.message, /已寄/);
   assert.equal(sentMails.length, 2);
   assert.equal((await post('/auth/verify-email', { token: oldToken })).status, 410, '舊連結作廢');
   assert.equal((await post('/auth/verify-email', { token: lastLinkToken() })).status, 200);
 
   const unknown = await post('/auth/resend-verification', { email: 'nobody@mail.ntou.edu.tw' });
   assert.equal(unknown.status, 202);
-  assert.equal((await unknown.json()).message, (await resent.json()).message);
+  assert.deepEqual(await unknown.json(), resentBody);
+  const alreadyVerified = await post('/auth/resend-verification', { email: student.email });
+  assert.equal(alreadyVerified.status, 202);
+  assert.deepEqual(await alreadyVerified.json(), resentBody);
   assert.equal(sentMails.length, 2, '不存在或已驗證的帳號不寄信');
 });
 

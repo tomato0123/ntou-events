@@ -6,7 +6,7 @@ const { promisify } = require('node:util');
 const { Pool } = require('pg');
 const { generateToken } = require('./auth-middleware');
 const { mockUsers } = require('./registration-service');
-const { createMailer } = require('./mail-adapter');
+const { createMailer, getMailTransport } = require('./mail-adapter');
 
 const pool = new Pool({ connectionTimeoutMillis: 5000 });
 const scrypt = promisify(crypto.scrypt);
@@ -17,11 +17,11 @@ const PASSWORD_MAX = 128;
 const CAMPUS_IDENTITIES = new Set(['student', 'teacher', 'staff']);
 const RESEND_COOLDOWN_SECONDS = 60;
 const RESEND_PER_HOUR = 5;
-const GENERIC_RESEND_MESSAGE = '若此 Email 已註冊且尚未驗證，系統已寄出新的驗證信，請查看信箱。';
+const GENERIC_RESEND_MESSAGE = '若此 Email 已註冊且尚未驗證，請查看信箱並使用最新一封信中的連結。';
+const CONSOLE_RESEND_MESSAGE = '開發模式。若此 Email 已註冊且尚未驗證，請到後端主控台查看驗證連結。';
 
 // 記憶體驗證碼（USE_MOCK_DB=true 時使用）
 const mockVerificationTokens = [];
-let defaultMailer = null;
 
 function httpError(statusCode, message, extra = {}) {
   return Object.assign(new Error(message), { statusCode }, extra);
@@ -40,11 +40,6 @@ function config(env = process.env) {
     ttlMinutes: Math.max(1, Number(env.EMAIL_VERIFICATION_TTL_MINUTES) || 1440),
     publicAppUrl: String(env.PUBLIC_APP_URL || `http://127.0.0.1:${port}`).replace(/\/+$/, '')
   };
-}
-
-function mailer() {
-  if (!defaultMailer) defaultMailer = createMailer();
-  return defaultMailer;
 }
 
 /* ---------- 輸入驗證 ---------- */
@@ -130,9 +125,9 @@ function verificationLink(token, env) {
   return `${config(env).publicAppUrl}/verify-email.html#token=${token}`;
 }
 
-async function sendVerificationMail(user, token, send = mailer()) {
+async function sendVerificationMail(user, token, send = createMailer()) {
   const link = verificationLink(token);
-  await send({
+  return send({
     to: user.email,
     subject: '海大活動報名系統｜請驗證您的校園 Email',
     text: `${user.name || ''} 您好：\n\n請開啟以下連結完成校園 Email 驗證（${config().ttlMinutes / 60} 小時內有效）：\n${link}\n\n若您沒有註冊海大活動報名系統，請忽略此信。`
@@ -215,9 +210,10 @@ async function register(input = {}, database = pool, send = undefined) {
   }
 
   // 帳號已保存後才寄信；寄送失敗不刪除帳號，使用者可之後重寄
-  let status = 'sent';
+  let status;
   try {
-    await sendVerificationMail(user, token, send);
+    const delivery = await sendVerificationMail(user, token, send);
+    status = delivery === 'console' ? 'console' : 'sent';
   } catch (error) {
     status = 'failed';
     console.error('寄送驗證信失敗：', error.message);
@@ -269,10 +265,18 @@ async function verifyEmail(token, database = pool) {
   const client = await database.connect();
   try {
     await client.query('BEGIN');
-    const record = (await client.query(
-      `SELECT id, user_id, used_at, expires_at <= clock_timestamp() AS expired
-       FROM email_verification_tokens WHERE token_hash = $1 FOR UPDATE`,
+    // 與重寄一樣先鎖帳號，取得鎖後再重新讀取驗證碼狀態。
+    const user = (await client.query(
+      `SELECT u.id FROM users u
+       JOIN email_verification_tokens t ON t.user_id = u.id
+       WHERE t.token_hash = $1 FOR UPDATE OF u`,
       [hash]
+    )).rows[0];
+    if (!user) throw httpError(400, '驗證連結無效');
+    const record = (await client.query(
+      `SELECT id, used_at, expires_at <= clock_timestamp() AS expired
+       FROM email_verification_tokens WHERE token_hash = $1 AND user_id = $2 FOR UPDATE`,
+      [hash, user.id]
     )).rows[0];
     if (!record) throw httpError(400, '驗證連結無效');
     if (record.used_at) throw httpError(409, '此驗證連結已使用過，請直接登入');
@@ -280,7 +284,7 @@ async function verifyEmail(token, database = pool) {
     await client.query('UPDATE email_verification_tokens SET used_at = clock_timestamp() WHERE id = $1', [record.id]);
     await client.query(
       'UPDATE users SET email_verified_at = COALESCE(email_verified_at, clock_timestamp()) WHERE id = $1',
-      [record.user_id]
+      [user.id]
     );
     await client.query('COMMIT');
     return { message: 'Email 驗證成功，現在可以報名活動了' };
@@ -298,6 +302,7 @@ async function resendVerification(input = {}, database = pool, send = undefined)
   const email = normalizeEmail(input.email);
   const { ttlMinutes } = config();
   const { token, hash } = newVerificationToken();
+  const message = getMailTransport() === 'console' ? CONSOLE_RESEND_MESSAGE : GENERIC_RESEND_MESSAGE;
   let user;
 
   const limitCheck = (lastSeconds, hourCount) => {
@@ -312,7 +317,7 @@ async function resendVerification(input = {}, database = pool, send = undefined)
 
   if (isMock(database)) {
     user = mockUsers.find(item => String(item.email || '').trim().toLowerCase() === email);
-    if (!user || user.email_verified_at) return { message: GENERIC_RESEND_MESSAGE };
+    if (!user || user.email_verified_at) return { message };
     const mine = mockVerificationTokens.filter(item => item.user_id === user.id);
     const last = mine.reduce((max, item) => Math.max(max, item.created_at), 0);
     limitCheck(last ? (Date.now() - last) / 1000 : null, mine.filter(item => Date.now() - item.created_at < 3600000).length);
@@ -331,7 +336,7 @@ async function resendVerification(input = {}, database = pool, send = undefined)
       )).rows[0];
       if (!user || user.email_verified_at) {
         await client.query('COMMIT');
-        return { message: GENERIC_RESEND_MESSAGE };
+        return { message };
       }
       const stats = (await client.query(
         `SELECT EXTRACT(EPOCH FROM clock_timestamp() - MAX(created_at)) AS last_seconds,
@@ -366,7 +371,7 @@ async function resendVerification(input = {}, database = pool, send = undefined)
     console.error('重寄驗證信失敗：', error.message);
     throw httpError(503, '驗證信寄送失敗，請稍後再試');
   }
-  return { message: GENERIC_RESEND_MESSAGE };
+  return { message };
 }
 
 /* ---------- 1.3／1.4 個人資料 ---------- */
