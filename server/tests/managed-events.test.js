@@ -20,11 +20,11 @@ for (const role of ['event_manager', 'admin']) {
       assert.deepEqual(values, [role === 'admin', 10]);
       return { rows: [{ id: 100, title: '測試活動', location: '測試場地',
         starts_at: new Date('2030-01-01T00:00:00Z'), ends_at: new Date('2030-01-01T01:00:00Z'),
-        manager_id: 10, internal: 'not returned' }] };
+        is_published: true, manager_id: 10, internal: 'not returned' }] };
     } });
     assert.equal(calls, 2);
     assert.deepEqual(result, { data: [{ id: 100, title: '測試活動', location: '測試場地',
-      starts_at: '2030-01-01T00:00:00.000Z', ends_at: '2030-01-01T01:00:00.000Z' }] });
+      starts_at: '2030-01-01T00:00:00.000Z', ends_at: '2030-01-01T01:00:00.000Z', is_published: true }] });
   });
 }
 

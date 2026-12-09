@@ -2,10 +2,12 @@ const express = require('express');
 const cors = require('cors');
 const path = require('node:path');
 const {
+  CATEGORIES,
   createEvent,
   updateEvent,
   getAllEvents,
-  getEventById
+  getEventById,
+  getManagedEventById
 } = require('./event-service');
 const {
   authenticateToken,
@@ -44,8 +46,9 @@ app.use(express.json());
 // 僅提供明確列出的前端檔案，不公開專案根目錄或 server/.env。
 for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manager.css',
   'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
-  'admin-users.html', 'admin-users.css', 'admin-users.js',
-  'login.html', 'register.html', 'verify-email.html', 'account.css', 'account.js', 'account-nav.js']) {
+  'admin-users.html', 'admin-users.css', 'admin-users.js','login.html', 'register.html',
+  'verify-email.html', 'account.css', 'account.js', 'account-nav.js','event-detail.html',
+  'event-detail.css','event-detail.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
@@ -202,24 +205,34 @@ app.get(
 // 2. 活動模組 (Events)
 // ==========================================
 
-// 2.1 取得所有活動列表 (公開 Public)
+function readEventId(value) {
+  const id = Number(value);
+  return /^\d+$/.test(value) && Number.isInteger(id) && id > 0 && id <= 2147483647 ? id : null;
+}
+
+app.get('/api/categories', (req, res) => res.json({ data: CATEGORIES }));
+
+// 2.1 取得已公開活動列表
 app.get('/api/events', async (req, res) => {
   try {
-    const searchQuery = req.query.search || '';
-    const events = await getAllEvents(searchQuery);
+    const events = await getAllEvents(req.query.search, null, req.query.category);
     res.json({ data: events });
   } catch (error) {
-    console.error('查詢活動失敗：', error.message);
-    res.status(error.statusCode || 500).json({ error: error.message || '查詢活動失敗' });
+    const status = error.statusCode || 500;
+    if (status >= 500) console.error('查詢活動失敗：', error.message);
+    res.status(status).json({
+      error: status >= 500 ? '查詢活動失敗' : error.message,
+      ...(error.fields && { fields: error.fields })
+    });
   }
 });
 
 // 2.2 取得單一活動詳細資訊 (公開 Public)
 app.get('/api/events/:id', async (req, res) => {
   try {
-    const eventId = parseInt(req.params.id, 10);
-    if (isNaN(eventId)) {
-      return res.status(400).json({ error: '活動編號必須為整數' });
+    const eventId = readEventId(req.params.id);
+    if (!eventId) {
+      return res.status(400).json({ error: '活動編號必須為正整數' });
     }
 
     const event = await getEventById(eventId);
@@ -229,8 +242,9 @@ app.get('/api/events/:id', async (req, res) => {
 
     res.json(event);
   } catch (error) {
-    console.error('取得活動詳細資訊失敗：', error.message);
-    res.status(error.statusCode || 500).json({ error: error.message || '取得活動失敗' });
+    const status = error.statusCode || 500;
+    if (status >= 500) console.error('取得活動詳細資訊失敗：', error.message);
+    res.status(status).json({ error: status >= 500 ? '取得活動失敗' : error.message });
   }
 });
 
@@ -248,8 +262,12 @@ app.post(
         data: newEvent
       });
     } catch (error) {
-      const status = error.statusCode || 400;
-      res.status(status).json({ error: error.message });
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('建立活動失敗：', error.message);
+      res.status(status).json({
+        error: status >= 500 ? '建立活動失敗' : error.message,
+        ...(error.fields && { fields: error.fields })
+      });
     }
   }
 );
@@ -261,8 +279,8 @@ app.put(
   async (req, res) => {
     try {
       // 與 US-08 相同的嚴格編號檢查：全為數字且在 PostgreSQL INTEGER 範圍內
-      const eventId = /^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN;
-      if (!Number.isInteger(eventId) || eventId <= 0 || eventId > 2147483647) {
+      const eventId = readEventId(req.params.id);
+      if (!eventId) {
         return res.status(400).json({ error: '活動編號必須為正整數' });
       }
       // 與 POST 相同：權限以資料庫目前角色為準（US-06 撤權後舊 Token 不可再修改活動）
@@ -274,7 +292,10 @@ app.put(
       });
     } catch (error) {
       const status = error.statusCode || 500;
-      res.status(status).json({ error: status === 500 ? '修改活動失敗' : error.message });
+      res.status(status).json({
+        error: status === 500 ? '修改活動失敗' : error.message,
+        ...(error.fields && { fields: error.fields })
+      });
     }
   }
 );
@@ -299,7 +320,11 @@ function createRegisterForEventHandler(register = registerForEvent) {
   return async (req, res) => {
     try {
       const data = await register(req.user.id, req.params.id);
-      res.status(201).json({ message: '報名成功', data });
+      // US-11：名額已滿時建立候補紀錄，同樣回 201，以 status 區分
+      const message = data.status === 'waitlisted'
+        ? `活動名額已滿，已加入候補名單（第 ${data.waitlist_position} 順位）`
+        : '報名成功';
+      res.status(201).json({ message, data });
     } catch (error) {
       const status = error.statusCode || 500;
       if (status >= 500) console.error('活動報名失敗：', error.message);
@@ -314,7 +339,7 @@ function createCancelRegistrationHandler(cancel = cancelMyRegistration) {
   return async (req, res) => {
     try {
       const data = await cancel(req.user.id, req.params.id);
-      res.json({ message: '取消報名成功', data });
+      res.json({ message: data.previous_status === 'waitlisted' ? '已取消候補' : '取消報名成功', data });
     } catch (error) {
       const status = error.statusCode || 500;
       if (status >= 500) console.error('取消報名失敗：', error.message);
@@ -351,6 +376,20 @@ app.get('/api/manage/events', privateResponse, authenticateToken, async (req, re
   } catch (error) {
     const status = error.statusCode || 500;
     res.status(status).json({ error: status >= 500 ? '無法載入管理活動，請稍後再試' : error.message });
+  }
+});
+
+app.get('/api/manage/events/:id', privateResponse, authenticateToken, async (req, res) => {
+  const eventId = readEventId(req.params.id);
+  if (!eventId) return res.status(400).json({ error: '活動編號必須為正整數' });
+  try {
+    const currentUser = await getCurrentUser(req.user);
+    const event = await getManagedEventById(eventId, currentUser);
+    if (!event) return res.status(404).json({ error: '找不到該活動' });
+    res.json(event);
+  } catch (error) {
+    const status = error.statusCode || 500;
+    res.status(status).json({ error: status >= 500 ? '無法載入活動，請稍後再試' : error.message });
   }
 });
 

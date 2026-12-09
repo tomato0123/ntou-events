@@ -4,7 +4,8 @@ const API_BASE = window.NtouConfig.apiBase;
 const PAGE_SIZE = 6;
 
 // ===== 狀態 =====
-const state = { query: '', visible: PAGE_SIZE, events: [], loading: false, failed: false };
+const state = { query: '', category: '', visible: PAGE_SIZE, events: [], loading: false, failed: false };
+const categories = new Map();
 let requestId = 0; // 避免舊的回應覆蓋新的搜尋結果
 
 const grid = document.querySelector('#event-grid');
@@ -13,6 +14,8 @@ const dialog = document.querySelector('#event-dialog');
 const resultCount = document.querySelector('#result-count');
 const emptyState = document.querySelector('#empty-state');
 const loadMore = document.querySelector('#load-more');
+const categoryFilters = document.querySelector('#category-filters');
+const categoryStatus = document.querySelector('#category-status');
 
 // ===== 時間格式（統一 Asia/Taipei）=====
 const dateFormat = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', weekday: 'short' });
@@ -25,12 +28,20 @@ function eventTime(event) {
   return `${dateFormat.format(start)} ${timeFormat.format(start)}–${timeFormat.format(end)}`;
 }
 
-// 目前資料庫沒有報名期間與名額，狀態只依活動時間判斷
+// 依報名期間與活動時間判斷狀態
 function status(event) {
   const now = Date.now();
-  if (now >= new Date(event.ends_at).getTime()) return '已結束';
-  if (now >= new Date(event.starts_at).getTime()) return '進行中';
-  return '即將開始';
+  const closeTime = event.registration_closes_at
+    ? new Date(event.registration_closes_at).getTime()
+    : new Date(event.starts_at).getTime();
+
+  if (now >= new Date(event.ends_at).getTime()) return { text: '已結束', open: false };
+  if (now >= new Date(event.starts_at).getTime()) return { text: '進行中', open: false };
+  if (event.registration_opens_at && now < new Date(event.registration_opens_at).getTime()) {
+    return { text: '尚未開放報名', open: false };
+  }
+  if (now >= closeTime) return { text: '報名已截止', open: false };
+  return { text: '報名開放中', open: true };
 }
 
 function element(tag, className, text) {
@@ -40,15 +51,35 @@ function element(tag, className, text) {
   return node;
 }
 
+function categoryLabel(value) {
+  return categories.get(value) || value || '未分類';
+}
+
+async function loadCategories() {
+  const response = await fetch(`${API_BASE}/categories`, { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const { data } = await response.json();
+  for (const { value, label } of data) categories.set(value, label);
+
+  for (const [value, label] of [['', '全部'], ...categories]) {
+    const button = element('button', 'filter-chip', label);
+    button.type = 'button';
+    button.dataset.category = value;
+    button.addEventListener('click', () => applyFilters(search.value, value));
+    categoryFilters.append(button);
+  }
+  categoryFilters.hidden = false;
+}
+
 // ===== 活動卡片 =====
 function card(event) {
   const article = element('article', 'event-card');
   const top = element('div', 'card-top');
 
   const currentStatus = status(event);
-  const isOpen = currentStatus === '即將開始';
   top.append(
-    element('span', `event-status${isOpen ? '' : ' closed'}`, `${isOpen ? '● ' : ''}${currentStatus}`)
+    element('span', 'event-category', categoryLabel(event.category)),
+    element('span', `event-status${currentStatus.open ? '' : ' closed'}`, `${currentStatus.open ? '● ' : ''}${currentStatus.text}`)
   );
 
   const meta = element('div', 'event-meta');
@@ -75,7 +106,7 @@ function card(event) {
 }
 
 // ===== 取得活動列表 =====
-async function fetchEvents(query = '') {
+async function fetchEvents() {
   const currentRequest = ++requestId;
   state.loading = true;
   state.failed = false;
@@ -83,7 +114,8 @@ async function fetchEvents(query = '') {
 
   try {
     const url = new URL(`${API_BASE}/events`, window.location.href);
-    if (query) url.searchParams.set('search', query);
+    if (state.query) url.searchParams.set('search', state.query);
+    if (state.category) url.searchParams.set('category', state.category);
 
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -119,7 +151,7 @@ function render() {
     const message = element('div', 'error');
     const retry = element('button', 'button button-outline', '重新載入');
     retry.type = 'button';
-    retry.addEventListener('click', () => fetchEvents(state.query));
+    retry.addEventListener('click', fetchEvents);
     message.append(element('p', '', '無法載入活動，請確認後端服務已啟動後重試。'), retry);
     grid.replaceChildren(message);
     resultCount.textContent = '';
@@ -128,12 +160,14 @@ function render() {
 
   const total = state.events.length;
   grid.replaceChildren(...state.events.slice(0, state.visible).map(card));
-  resultCount.textContent = `共 ${total} 場活動${state.query ? ` · 搜尋「${state.query}」` : ''}`;
+  const category = state.category ? ` · 分類「${categoryLabel(state.category)}」` : '';
+  const keyword = state.query ? ` · 搜尋「${state.query}」` : '';
+  resultCount.textContent = `共 ${total} 場活動${category}${keyword}`;
   emptyState.hidden = total !== 0;
   loadMore.hidden = state.visible >= total;
 }
 
-// ===== 活動詳情（呼叫 GET /api/events/{id}）=====
+// ===== 彈窗與頁面跳轉 =====
 function openDialog(category, title, ...bodyNodes) {
   document.querySelector('#dialog-category').textContent = category;
   document.querySelector('#dialog-title').textContent = title;
@@ -141,74 +175,50 @@ function openDialog(category, title, ...bodyNodes) {
   if (!dialog.open) dialog.showModal();
 }
 
-function renderDialog(event) {
-  const start = new Date(event.starts_at);
-  const info = element('dl');
-  const rows = [
-    ['日期時間', `${yearFormat.format(start)} / ${eventTime(event)}`],
-    ['活動地點', event.location]
-  ];
-  // 主辦單位目前資料庫沒有欄位，有資料時才顯示
-  if (event.organizer) rows.push(['主辦單位', event.organizer]);
 
-  for (const [label, value] of rows) {
-    info.append(element('dt', '', label), element('dd', '', value));
-  }
-
-  openDialog(
-    status(event),
-    event.title,
-    info,
-    element('p', 'dialog-description', event.description),
-    element('p', 'dialog-notice', '請先登入帳號以進行活動報名。')
-  );
+function showEvent(id) {
+  window.location.href = `event-detail.html?id=${encodeURIComponent(id)}`;
 }
 
-async function showEvent(id) {
-  try {
-    const response = await fetch(`${API_BASE}/events/${encodeURIComponent(id)}`);
-    if (response.status === 404) throw new Error('找不到該活動，可能已被移除或尚未公開。');
-    if (!response.ok) throw new Error(`伺服器回應錯誤（${response.status}）`);
-    renderDialog(await response.json());
-  } catch (error) {
-    console.error('取得活動詳情失敗：', error);
-    openDialog('錯誤', '無法顯示活動', element('p', 'dialog-description', error.message));
-  }
-}
-
-// ===== 搜尋與網址同步 =====
-function runSearch(query, { pushHistory = true } = {}) {
+// ===== 篩選與網址同步 =====
+function applyFilters(query, category = state.category, { pushHistory = true } = {}) {
   state.query = query.trim();
+  state.category = categories.has(category) ? category : '';
   state.visible = PAGE_SIZE;
   search.value = state.query;
+  for (const button of categoryFilters.children) {
+    button.setAttribute('aria-pressed', String(button.dataset.category === state.category));
+  }
 
   if (pushHistory) {
     const url = new URL(window.location.href);
     if (state.query) url.searchParams.set('q', state.query);
     else url.searchParams.delete('q');
-    history.pushState({}, '', url);
+    if (state.category) url.searchParams.set('category', state.category);
+    else url.searchParams.delete('category');
+    if (url.href !== window.location.href) history.pushState({}, '', url);
   }
-  fetchEvents(state.query);
+  fetchEvents();
 }
 
 function readUrl() {
   const params = new URLSearchParams(window.location.search);
-  runSearch(params.get('q') || '', { pushHistory: false });
+  applyFilters(params.get('q') || '', params.get('category') || '', { pushHistory: false });
 }
 
 // ===== 事件綁定 =====
 document.querySelector('#search-form').addEventListener('submit', event => {
   event.preventDefault();
-  runSearch(search.value);
+  applyFilters(search.value);
 });
 
-// 清空搜尋框時，自動回到全部活動
+// 清空搜尋框時保留目前分類。
 search.addEventListener('input', () => {
-  if (search.value === '' && state.query !== '') runSearch('');
+  if (search.value === '' && state.query !== '') applyFilters('');
 });
 
 document.querySelector('#clear-filters').addEventListener('click', () => {
-  runSearch('');
+  applyFilters('', '');
   search.focus();
 });
 
@@ -232,5 +242,18 @@ document.querySelectorAll('[data-account]').forEach(button => button.addEventLis
   openDialog('帳號服務', '我的報名', element('p', 'dialog-description', '「我的報名」頁面（UI-04）尚未開放；登入與註冊請使用右上角的帳號選項。'));
 }));
 
-window.addEventListener('popstate', readUrl);
-readUrl();
+async function init() {
+  state.loading = true;
+  render();
+  try {
+    await loadCategories();
+  } catch (error) {
+    console.error('取得活動分類失敗：', error);
+    categoryStatus.textContent = '暫時無法載入分類，可以繼續使用關鍵字搜尋。';
+    categoryStatus.hidden = false;
+  }
+  window.addEventListener('popstate', readUrl);
+  readUrl();
+}
+
+init();

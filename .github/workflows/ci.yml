@@ -60,11 +60,15 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f database/add_registrations_one_active.sql
           INDEX_EXISTS=$(psql -tAc "SELECT to_regclass('public.registrations_one_active') IS NOT NULL")
           test "$INDEX_EXISTS" = "t"
+          # US-11 名額與候補遷移須可重複執行，且唯一索引涵蓋 registered 與 waitlisted
+          psql -v ON_ERROR_STOP=1 -f database/add_capacity_waitlist.sql
+          psql -v ON_ERROR_STOP=1 -f database/add_capacity_waitlist.sql
+          psql -tAc "SELECT indexdef FROM pg_indexes WHERE indexname = 'registrations_one_active'" | grep -q waitlisted
           psql -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO users (name, email) VALUES ('CI User', 'ci-user@example.com');
-          INSERT INTO events (title, description, location, manager_id, starts_at, ends_at,
+          INSERT INTO events (title, description, location, category, manager_id, starts_at, ends_at,
                               registration_opens_at, registration_closes_at)
-          VALUES ('CI Event', 'Migration check', 'CI', NULL, NOW(), NOW() + INTERVAL '1 hour',
+          VALUES ('CI Event', 'Migration check', 'CI', 'lecture', NULL, NOW(), NOW() + INTERVAL '1 hour',
                   NOW() - INTERVAL '2 hours', NOW() - INTERVAL '1 hour');
           INSERT INTO registrations (user_id, event_id, status) VALUES (1, 1, 'registered');
           SQL
@@ -72,3 +76,20 @@ jobs:
             echo "Migration failed to prevent duplicate active registrations"
             exit 1
           fi
+          if psql -v ON_ERROR_STOP=1 -c "INSERT INTO registrations (user_id, event_id, status) VALUES (1, 1, 'waitlisted')"; then
+            echo "Migration failed to prevent a waitlist entry next to an active registration"
+            exit 1
+          fi
+          node --test server/tests/event-categories.pg.js
+
+      - name: Validate event category upgrade
+        run: |
+          # 以保留既有活動與報名紀錄的舊結構驗證升級流程。
+          psql -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.events DROP COLUMN category'
+          psql -v ON_ERROR_STOP=1 -f server/db/migrations/001_add_event_category.sql
+          test "$(psql -v ON_ERROR_STOP=1 -tAc 'SELECT category FROM public.events WHERE id = 1')" = 'other'
+          psql -v ON_ERROR_STOP=1 -c "UPDATE public.events SET category = 'club' WHERE id = 1"
+          psql -v ON_ERROR_STOP=1 -f server/db/migrations/001_add_event_category.sql
+          test "$(psql -v ON_ERROR_STOP=1 -tAc 'SELECT category FROM public.events WHERE id = 1')" = 'club'
+          test "$(psql -v ON_ERROR_STOP=1 -tAc 'SELECT COUNT(*) FROM public.registrations WHERE event_id = 1')" = '1'
+          node --test server/tests/event-categories.pg.js
