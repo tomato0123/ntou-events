@@ -17,7 +17,7 @@ const sampleEvent = {
   title: '海大校園搖滾音樂祭：海風之夜',
   description: '活動內容、參加方式及注意事項',
   location: '展示廳前廣場',
-  category: '教育',
+  category: 'lecture',
   organizer: '熱音社 × 學生會',
   manager_id: 10,
   starts_at: '2030-05-20T10:00:00Z',

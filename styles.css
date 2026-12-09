@@ -349,7 +349,7 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content:flex-start;
   gap: 16px;
   margin-top: 26px;
   padding-bottom: 20px;
@@ -393,6 +393,7 @@ h2 {
   color: var(--muted);
   white-space: nowrap;
   margin: 0;
+  margin-left: auto;
 }
 
 .result-count {
