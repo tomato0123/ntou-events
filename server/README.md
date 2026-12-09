@@ -51,6 +51,16 @@ node --env-file=.env index.js
 
 ---
 
+## UI-01：活動分類篩選
+
+首頁使用 `GET /api/categories` 取得分類，並透過 `GET /api/events` 交叉篩選分類及關鍵字。公開列表及詳情只回傳已公開的活動。UI-05 一律從分類清單選擇分類，並以管理端點載入本人可編輯的草稿與已公開活動。完整介面與限制見 [活動分類規格](../docs/event-category-spec.md)。
+
+部署至既有資料庫時，先備份並停止舊版後端，在專案根目錄執行下列命令，再啟動新版後端：
+
+```powershell
+psql -X -v ON_ERROR_STOP=1 -f server/db/migrations/001_add_event_category.sql
+```
+
 ## NTOU-US-07：建立活動
 
 作為活動管理者或系統管理員，能建立並發布活動，以便讓校園使用者查看及報名。
@@ -59,7 +69,7 @@ node --env-file=.env index.js
 - **端點**：`POST /api/events`（建立活動）、`GET /api/events`（公開列表查詢）、`GET /api/events/:id`（單一活動詳情）。
 - **權限控制**：需在 Header 帶入 JWT Token（`Authorization: Bearer <token>`），且使用者角色必須為 `admin` 或 `event_manager`；一般使用者操作將回傳 `403 Forbidden`。
 - **欄位檢核**：
-  - 必填欄位：`title`（活動名稱）、`description`（說明）、`location`（地點）、`starts_at`（開始時間）、`ends_at`（結束時間）。缺漏時回傳 `400 Bad Request`。
+  - 必填欄位包含活動名稱、說明、地點、分類、活動開始與結束時間及報名期間。缺漏時回傳 `400 Bad Request`。
   - 時間邏輯：檢查時間格式是否符合 ISO 8601，且 `ends_at` 必須晚於 `starts_at`。
   - 報名期間為必填。報名截止時間須晚於報名開始時間，且不得晚於活動開始時間。
 

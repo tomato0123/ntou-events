@@ -113,6 +113,10 @@ async function test() {
           title: '海大資工系學會迎新茶會',
           description: '歡迎大一新生一起來認識學長姐！',
           location: '電資大樓 B1 演講廳',
+          category: 'club',
+          registration_opens_at: '2026-11-01T00:00:00Z',
+          registration_closes_at: '2026-11-30T00:00:00Z',
+          is_published: true,
           starts_at: '2026-12-01T13:30:00Z',
           ends_at: '2026-12-01T16:30:00Z'
         },

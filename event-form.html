@@ -61,7 +61,7 @@
 
         <div class="field field-wide">
           <label for="description">活動說明 <span class="required" aria-hidden="true">*</span></label>
-          <textarea id="description" name="description" rows="5" required aria-describedby="description-error"></textarea>
+          <textarea id="description" name="description" rows="5" maxlength="2000" required aria-describedby="description-error"></textarea>
           <p id="description-error" class="field-error"></p>
         </div>
 
@@ -69,6 +69,14 @@
           <label for="location">活動地點 <span class="required" aria-hidden="true">*</span></label>
           <input id="location" name="location" type="text" maxlength="200" required aria-describedby="location-error">
           <p id="location-error" class="field-error"></p>
+        </div>
+
+        <div class="field field-wide">
+          <label for="category">活動分類 <span class="required" aria-hidden="true">*</span></label>
+          <select id="category" name="category" required disabled aria-describedby="category-error">
+            <option value="">請選擇活動分類</option>
+          </select>
+          <p id="category-error" class="field-error"></p>
         </div>
 
         <fieldset class="field-wide time-group">

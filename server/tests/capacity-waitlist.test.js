@@ -16,7 +16,7 @@ const { createRegisterForEventHandler, createCancelRegistrationHandler } = requi
 // US-03 起報名須在公開且開放期間內：活動以「現在」為基準，報名中、尚未開始
 const hours = h => new Date(Date.now() + h * 3600e3).toISOString();
 const base = {
-  title: '名額測試', description: '測試', location: '電資大樓 302',
+  title: '名額測試', description: '測試', location: '電資大樓 302', category: 'lecture',
   starts_at: hours(48), ends_at: hours(50),
   registration_opens_at: hours(-24), registration_closes_at: hours(24)
 };
@@ -221,7 +221,7 @@ test('SQL：修改活動在同一交易內遞補空出的名額', async () => {
   const event = await updateEvent(101, { ...base, capacity: 4 }, manager, fixture.database);
   assert.equal(event.capacity, 4);
   const update = fixture.calls.find(call => /UPDATE events/.test(call.text));
-  assert.equal(update.values[8], 4);
+  assert.equal(update.values[9], 4);
   assert.match(fixture.calls[1].text, /FOR UPDATE/);
   assert.ok(fixture.calls.some(call => /promoted_at = clock_timestamp/.test(call.text)));
   assert.equal(fixture.calls.at(-2).text, 'COMMIT');
