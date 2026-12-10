@@ -1,6 +1,6 @@
 // 明確啟動的獨立 UI 測試環境。只綁定 loopback，不讀 .env、不連 PostgreSQL。
 
-const googleMapsApiKey =process.env.GOOGLE_MAPS_API_KEY || 'AIzaSyANDkcONr1DkMrVyfz6p14k_WV6iPkVyrY';//測試等等刪
+const googleMapsApiKey =process.env.GOOGLE_MAPS_API_KEY || '';
 
 const express = require('express');
 const fs = require('node:fs');
