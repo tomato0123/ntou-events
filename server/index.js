@@ -46,7 +46,7 @@ for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manag
   'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
   'admin-users.html', 'admin-users.css', 'admin-users.js','login.html', 'register.html',
   'verify-email.html', 'account.css', 'account.js', 'account-nav.js','event-detail.html',
-  'event-detail.css','event-detail.js']) {
+  'event-detail.css','event-detail.js','campus-location.js','map-view.js','calender-action.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });

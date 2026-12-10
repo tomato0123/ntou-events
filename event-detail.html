@@ -11,6 +11,9 @@
   <script src="api-config.js" defer></script>
   <script src="auth-session.js" defer></script>
   <script src="account-nav.js" defer></script>
+  <script src="campus-location.js" defer></script>
+  <script src="map-view.js" defer></script>
+  <script src="calender-action.js" defer></script>
   <script src="event-detail.js" defer></script>
 </head>
 <body>
@@ -90,6 +93,12 @@
         <div class="detail-desc-box">
           <p id="event-description">活動內容、參加方式及注意事項</p>
         </div>
+      </section>
+      
+      <section id="map-section" class="detail-section" aria-labelledby="map-title" hidden>
+        <h2 id="map-title">活動地點地圖</h2>
+        <div id="event-map" class="detail-map" role="region" aria-label="活動地點地圖"></div>
+        <p id="map-note" class="map-note" hidden></p>
       </section>
 
       <section class="detail-bottom" aria-label="活動報名區">

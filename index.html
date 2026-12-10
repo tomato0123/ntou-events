@@ -10,6 +10,8 @@
   <script src="api-config.js" defer></script>
   <script src="auth-session.js" defer></script>
   <script src="account-nav.js" defer></script>
+  <script src="campus-location.js" defer></script>
+  <script src="map-view.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -38,18 +40,21 @@
       <div class="sea-lines" aria-hidden="true"><i></i><i></i><i></i></div>
     </section>
     <section id="events" class="events-section" aria-labelledby="events-title">
-      <div class="section-heading"><div><p class="eyebrow">DISCOVER ON CAMPUS</p><h2 id="events-title">探索校園活動</h2></div></div>
+      <div class="section-heading">
+        <div><p class="eyebrow">DISCOVER ON CAMPUS</p><h2 id="events-title">探索校園活動</h2></div></div>
       <div class="filter-row">
         <div id="category-filters" class="category-filters" role="group" aria-label="依活動分類篩選" hidden></div>
         <p id="category-status" class="sort-label" role="status" hidden></p>
         <button id="clear-filters" class="button button-outline button-small" type="button">清除篩選</button>
         <p class="sort-label">依活動時間・由近到遠</p>
+      </div>
+      <div class="result-row">
+        <p id="result-count" class="result-count" role="status" aria-live="polite"></p>
         <div class="view-toggle" role="group" aria-label="活動檢視模式">
           <button id="view-list-btn" class="button button-small" type="button" aria-pressed="true">列表檢視</button>
           <button id="view-map-btn" class="button button-small button-outline" type="button" aria-pressed="false">地圖檢視</button>
         </div>
       </div>
-      <p id="result-count" class="result-count" role="status" aria-live="polite"></p>
       <div id="event-grid" class="event-grid"></div>
       <section id="map-view" class="map-view" aria-label="活動地圖檢視" hidden>
         <div id="map-status-box" class="status-message-box" role="status" aria-live="polite" hidden></div>

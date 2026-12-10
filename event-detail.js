@@ -110,37 +110,7 @@
     hour12: false
   });
 
-  // ===== Google Calendar 整合（UI-08）=====
-  function toGoogleCalendarUtc(isoString) {
-    const date = new Date(isoString);
-    if (!Number.isFinite(date.getTime())) return null;
-    return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  }
-
-  function buildGoogleCalendarUrl(event) {
-    const startUtc = toGoogleCalendarUtc(event.starts_at);
-    const endUtc = toGoogleCalendarUtc(event.ends_at);
-    if (!startUtc || !endUtc) {
-      throw new Error('活動起訖時間格式不完整，無法建立日曆行程');
-    }
-
-    const url = new URL('https://calendar.google.com/calendar/render');
-    url.searchParams.set('action', 'TEMPLATE');
-    url.searchParams.set('text', event.title || '海大校園活動');
-    url.searchParams.set('dates', `${startUtc}/${endUtc}`);
-    if (event.location) {
-      url.searchParams.set('location', event.location);
-    }
-
-    const detailLines = [];
-    if (event.organizer) detailLines.push(`主辦單位：${event.organizer}`);
-    if (event.description) detailLines.push(event.description);
-    detailLines.push(`活動頁面：${window.location.href}`);
-    url.searchParams.set('details', detailLines.join('\n\n'));
-
-    return url.toString();
-  }
-
+  // ===== 日曆整合（UI-08）：實際行為在 calendar-action.js（NtouCalendar）=====
   function setCalendarMessage(type, text) {
     if (!calendarMessageBox) return;
     calendarMessageBox.hidden = !text;
@@ -154,19 +124,19 @@
     addCalendarBtn.hidden = false;
     addCalendarBtn.disabled = false;
 
-    addCalendarBtn.onclick = () => {
+    addCalendarBtn.onclick = async () => {
+      addCalendarBtn.disabled = true;
       try {
-        const calendarUrl = buildGoogleCalendarUrl(event);
-        const popup = window.open(calendarUrl, '_blank', 'noopener,noreferrer');
+        if (!window.NtouCalendar) throw new Error('找不到日曆元件（calendar-action.js）');
+        if (!window.NtouCalendar.isAvailable()) throw new Error(window.NtouCalendar.unavailableReason);
 
-        if (!popup) {
-          setCalendarMessage('error', '瀏覽器已阻擋新分頁，請允許彈出視窗後再試一次。');
-          return;
-        }
-        setCalendarMessage('success', '已開啟 Google 日曆新增視窗，請於新分頁確認並儲存行程。');
+        const result = await window.NtouCalendar.addEvent(event);
+        setCalendarMessage(result?.status === 'failed' ? 'error' : 'success', result?.message || '已送出日曆請求。');
       } catch (err) {
-        console.error('Google 日曆整合失敗：', err);
-        setCalendarMessage('error', `無法加入 Google 日曆：${err.message}（不影響活動報名）`);
+        console.error('日曆整合失敗：', err);
+        setCalendarMessage('error', `無法加入日曆：${err.message}（不影響活動報名）`);
+      } finally {
+        addCalendarBtn.disabled = false;
       }
     };
   }
@@ -222,7 +192,7 @@
       setMessage('',capacity?.full ? '此活動名額已滿，點擊「加入候補」將列入候補名單，有人取消時依順序遞補並以 Email 通知。':'目前開放報名中，點擊「報名活動」即可送出報名。');
     }
   }
-  
+
   // US-11：capacity 為 null 代表不限名額；額滿後仍可報名，但會列入候補
   function capacityInfo(event) {
     if (event.capacity == null) return { text: '不限名額', full: false };
@@ -250,6 +220,7 @@
     timeEl.textContent = formatRange(event.starts_at, event.ends_at);
     locationEl.textContent = event.location;
     showCategory(event.category);
+    renderEventMap(event);
 
     if (event.registration_opens_at && event.registration_closes_at) {
       regPeriodEl.textContent = `${dateFormat.format(new Date(event.registration_opens_at))} ${timeFormat.format(new Date(event.registration_opens_at))} – ${dateFormat.format(new Date(event.registration_closes_at))} ${timeFormat.format(new Date(event.registration_closes_at))}`;
@@ -331,6 +302,38 @@
     if (!value) return;
     const labels = await loadCategoryLabels();
     categoryEl.textContent = labels.get(value) || value;
+  }
+
+  // ===== 活動地圖：使用 map-view.js（NtouMap），只標示這一場活動 =====
+  const mapSection = document.querySelector('#map-section');
+  const mapEl = document.querySelector('#event-map');
+  const mapNoteEl = document.querySelector('#map-note');
+
+  async function renderEventMap(event) {
+    if (!mapSection || !mapEl) return;
+    mapSection.hidden = false;
+    mapEl.hidden = false;
+    if (mapNoteEl) mapNoteEl.hidden = true;
+
+    try {
+      if (!window.NtouMap) throw new Error('找不到地圖元件（map-view.js）');
+      if (!window.NtouMap.isAvailable()) throw new Error(window.NtouMap.unavailableReason);
+
+      await window.NtouMap.render(mapEl, [event]);
+
+      const coord = window.NtouCampus?.resolveCoordinate(event, 0);
+      if (coord && !coord.matched && mapNoteEl) {
+        mapNoteEl.textContent = '無法對應活動地點的精確位置，地圖顯示海大校區中心。';
+        mapNoteEl.hidden = false;
+      }
+    } catch (err) {
+      console.warn('活動地圖無法顯示：', err);
+      mapEl.hidden = true;
+      if (mapNoteEl) {
+        mapNoteEl.textContent = `地圖暫時無法顯示：${err.message}（不影響報名）`;
+        mapNoteEl.hidden = false;
+      }
+    }
   }
 
   async function init() {
