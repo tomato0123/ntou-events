@@ -402,6 +402,29 @@ h2 {
   margin: 20px 0 16px;
 }
 
+.result-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 20px 0 16px;
+}
+
+.result-row .result-count {
+  margin: 0;
+}
+
+.view-toggle {
+  display: flex;
+  gap: 8px;
+}
+
+.view-toggle .button {
+  padding: 5px 12px;
+  font-size: 14px;
+  border-radius: 6px;
+}
 
 /* ==========================================
    6. 活動卡片 (Event Cards)
