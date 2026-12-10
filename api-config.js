@@ -4,8 +4,5 @@
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const apiBase = location.protocol === 'file:' || (local && location.port !== '8000')
     ? 'http://127.0.0.1:8000/api' : '/api';
-  window.NtouConfig = Object.freeze({ 
-    apiBase ,
-    googleMapsApiKey: 'AIzaSyANDkcONr1DkMrVyfz6p14k_WV6iPkVyrY'
-  });
+  window.NtouConfig = Object.freeze({ apiBase });
 })();
