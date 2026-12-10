@@ -38,6 +38,7 @@
 .roster-table tr:last-child td { border-bottom: 0; }
 .status-badge { display: inline-block; padding: 3px 10px; border-radius: 5px; background: #e5f2eb; color: #215e46; font-size: 12px; white-space: nowrap; }
 .status-badge.cancelled { background: #f0f1f2; color: #59616a; }
+.status-badge.waitlisted { background: #fff4d6; color: #7a5200; }
 .privacy-note { margin-top: 28px; font-size: 12px; }
 @media (max-width: 700px) {
   .manager-main { padding: 30px 20px; }

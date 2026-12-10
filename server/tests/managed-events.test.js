@@ -20,11 +20,11 @@ for (const role of ['event_manager', 'admin']) {
       assert.deepEqual(values, [role === 'admin', 10]);
       return { rows: [{ id: 100, title: '測試活動', location: '測試場地',
         starts_at: new Date('2030-01-01T00:00:00Z'), ends_at: new Date('2030-01-01T01:00:00Z'),
-        manager_id: 10, internal: 'not returned' }] };
+        is_published: true, manager_id: 10, internal: 'not returned' }] };
     } });
     assert.equal(calls, 2);
     assert.deepEqual(result, { data: [{ id: 100, title: '測試活動', location: '測試場地',
-      starts_at: '2030-01-01T00:00:00.000Z', ends_at: '2030-01-01T01:00:00.000Z' }] });
+      starts_at: '2030-01-01T00:00:00.000Z', ends_at: '2030-01-01T01:00:00.000Z', is_published: true }] });
   });
 }
 
@@ -77,7 +77,7 @@ test('管理活動 HTTP：角色、本人／他人／NULL 活動、撤權、快�
   for (const file of ['/', '/manager.html', '/manager.js', '/manager.css', '/auth-session.js', '/api-config.js']) {
     assert.equal((await fetch(base + file)).status, 200);
   }
-  assert.match(await (await fetch(base + '/api-config.js')).text(), /apiBase: "\/api"/);
+  assert.match(await (await fetch(base + '/api-config.js')).text(),/"?apiBase"?\s*:\s*"\/api"/);
   for (const file of ['/server/.env', '/.git/config', '/server/index.js', '/server/tests/ui06-preview.js', '/__test__/session']) {
     assert.equal((await fetch(base + file)).status, 404);
   }

@@ -38,7 +38,9 @@
   const organizerEl = document.querySelector('#event-organizer');
   const timeEl = document.querySelector('#event-time');
   const locationEl = document.querySelector('#event-location');
+  const categoryEl = document.querySelector('#event-category');
   const regPeriodEl = document.querySelector('#event-reg-period');
+  const capacityEl = document.querySelector('#event-capacity');
   const descEl = document.querySelector('#event-description');
 
   const statusTextEl = document.querySelector('#event-status-text');
@@ -58,11 +60,11 @@
     const dlgTitleEl = document.querySelector('#dialog-title');
     const bodyEl = document.querySelector('#dialog-body');
     if (catEl) catEl.textContent = '帳號服務';
-    if (dlgTitleEl) dlgTitleEl.textContent = '登入與我的報名';
+    if (dlgTitleEl) dlgTitleEl.textContent = '我的報名';
     if (bodyEl && typeof document.createElement === 'function') {
       const p = document.createElement('p');
       p.className = 'dialog-description';
-      p.textContent = '登入與報名功能將在後續階段開放。';
+      p.textContent = '「我的報名」頁面（UI-04）尚未開放；登入與註冊請使用右上角的帳號選項。';
       bodyEl.replaceChildren(p);
     }
     if (!dialog.open && typeof dialog.showModal === 'function') {
@@ -191,17 +193,19 @@
   }
 
   // ===== 依活動狀態轉換報名按鈕顯示與可用性 =====
-  function applyRegisterButtonState(currentStatus, isMock) {
+  function applyRegisterButtonState(currentStatus, isMock,capacity) {
+    const joinText=capacity?.full ? '加入候補':'報名活動';
+    
     const buttonMap = {
       尚未開放報名: { text: '尚未開放報名', disabled: true },
-      報名開放中: { text: '報名活動', disabled: false },
+      報名開放中: { text: joinText, disabled: false },
       報名已截止: { text: '報名已截止', disabled: true },
       進行中: { text: '報名已截止', disabled: true },
       已結束: { text: '報名已截止', disabled: true }
     };
 
     const config = buttonMap[currentStatus.text] || {
-      text: currentStatus.open ? '報名活動' : '報名已截止',
+      text: currentStatus.open ? joinText : '報名已截止',
       disabled: !currentStatus.open
     };
 
@@ -213,10 +217,22 @@
     } else if (isMock) {
       setMessage('', '【Mock 測試模式】目前使用前端假資料展示，可直接點擊「報名活動」測試成功訊息 UI！');
     } else if (!window.NtouSession?.getToken()) {
-      setMessage('', '目前開放報名中，請先登入帳號後再進行報名。');
+      setMessage('',capacity?.full ? '此活動名額已滿，登入後報名將列入候補名單。':'目前開放報名中，請先登入帳號後再進行報名。');
     } else {
-      setMessage('', '目前開放報名中，點擊「報名活動」即可送出報名。');
+      setMessage('',capacity?.full ? '此活動名額已滿，點擊「加入候補」將列入候補名單，有人取消時依順序遞補並以 Email 通知。':'目前開放報名中，點擊「報名活動」即可送出報名。');
     }
+  }
+  
+  // US-11：capacity 為 null 代表不限名額；額滿後仍可報名，但會列入候補
+  function capacityInfo(event) {
+    if (event.capacity == null) return { text: '不限名額', full: false };
+    if (!Number.isInteger(event.registered_count)) return { text: `${event.capacity} 人`, full: false };
+    const remaining = event.remaining_spots ?? Math.max(0, event.capacity - event.registered_count);
+    if (remaining > 0) return { text: `${event.capacity} 人（剩餘 ${remaining} 名）`, full: false };
+    return {
+      text: `${event.capacity} 人（已額滿，目前候補 ${event.waitlist_count ?? 0} 人）`,
+      full: true
+    };
   }
 
   function setMessage(type, text) {
@@ -233,6 +249,7 @@
     organizerEl.textContent = event.organizer || '國立臺灣海洋大學';
     timeEl.textContent = formatRange(event.starts_at, event.ends_at);
     locationEl.textContent = event.location;
+    showCategory(event.category);
 
     if (event.registration_opens_at && event.registration_closes_at) {
       regPeriodEl.textContent = `${dateFormat.format(new Date(event.registration_opens_at))} ${timeFormat.format(new Date(event.registration_opens_at))} – ${dateFormat.format(new Date(event.registration_closes_at))} ${timeFormat.format(new Date(event.registration_closes_at))}`;
@@ -240,12 +257,15 @@
       regPeriodEl.textContent = '即日起至活動開始前';
     }
 
+    const capacity = capacityInfo(event);
+    if (capacityEl) capacityEl.textContent = capacity.text;
+
     descEl.textContent = event.description;
 
     statusTextEl.textContent = currentStatus.text;
     statusTextEl.className = `status-tag${currentStatus.open ? '' : ' closed'}`;
 
-    applyRegisterButtonState(currentStatus, isMock);
+    applyRegisterButtonState(currentStatus, isMock,capacity);
 
     registerBtn.onclick = async () => {
       if (registerBtn.disabled) return;
@@ -269,7 +289,7 @@
       registerBtn.textContent = '報名處理中…';
 
       try {
-        const res = await fetch(`${API_BASE}/events/${encodeURIComponent(event.id)}/registrations`, {
+        const res = await fetch(`${API_BASE}/events/${encodeURIComponent(event.id)}/register`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -279,10 +299,13 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `報名失敗（HTTP ${res.status}）`);
 
-        registerBtn.textContent = '已報名';
-        setMessage('success', data.message || '報名成功！已將您加入此活動名單。');
+        // US-11：額滿時後端回 201 但狀態為 waitlisted，不能顯示成已報名
+        const waitlisted = data.data?.status === 'waitlisted';
+        registerBtn.textContent = waitlisted ? '已加入候補' : '已報名';
+        setMessage('success', data.message ||
+          (waitlisted ? '活動名額已滿，已加入候補名單。' : '報名成功！已將您加入此活動名單。'));
       } catch (err) {
-        applyRegisterButtonState(currentStatus, false);
+        applyRegisterButtonState(currentStatus, false,capacity);
         setMessage('error', `報名失敗：${err.message}`);
       }
     };
@@ -291,6 +314,23 @@
 
     loadingEl.hidden = true;
     detailBox.hidden = false;
+  }
+
+  // 分類顯示名稱來自 GET /api/categories；取不到時退回顯示分類代碼，不影響頁面其他內容。
+  let categoryLabelsPromise = null;
+  function loadCategoryLabels() {
+    categoryLabelsPromise ||= fetch(`${API_BASE}/categories`)
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then(({ data }) => new Map(data.map(({ value, label }) => [value, label])))
+      .catch(err => { console.warn('取得活動分類失敗：', err); return new Map(); });
+    return categoryLabelsPromise;
+  }
+
+  async function showCategory(value) {
+    categoryEl.textContent = value || '未分類';
+    if (!value) return;
+    const labels = await loadCategoryLabels();
+    categoryEl.textContent = labels.get(value) || value;
   }
 
   async function init() {

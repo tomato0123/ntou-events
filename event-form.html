@@ -61,7 +61,7 @@
 
         <div class="field field-wide">
           <label for="description">活動說明 <span class="required" aria-hidden="true">*</span></label>
-          <textarea id="description" name="description" rows="5" required aria-describedby="description-error"></textarea>
+          <textarea id="description" name="description" rows="5" maxlength="2000" required aria-describedby="description-error"></textarea>
           <p id="description-error" class="field-error"></p>
         </div>
 
@@ -69,6 +69,14 @@
           <label for="location">活動地點 <span class="required" aria-hidden="true">*</span></label>
           <input id="location" name="location" type="text" maxlength="200" required aria-describedby="location-error">
           <p id="location-error" class="field-error"></p>
+        </div>
+
+        <div class="field field-wide">
+          <label for="category">活動分類 <span class="required" aria-hidden="true">*</span></label>
+          <select id="category" name="category" required disabled aria-describedby="category-error">
+            <option value="">請選擇活動分類</option>
+          </select>
+          <p id="category-error" class="field-error"></p>
         </div>
 
         <fieldset class="field-wide time-group">
@@ -99,6 +107,13 @@
           </div>
         </fieldset>
         <p class="field-note field-wide">時間順序須為：報名開始 &lt; 報名截止 ≤ 活動開始 &lt; 活動結束。</p>
+
+        <div class="field field-wide">
+          <label for="capacity">名額上限</label>
+          <input id="capacity" name="capacity" type="number" min="1" max="100000" step="1" inputmode="numeric" placeholder="不限名額" aria-describedby="capacity-note capacity-error">
+          <p id="capacity-note" class="field-note">留空表示不限名額。額滿後的報名者會依序進入候補名單，正式報名者取消時由第一順位自動遞補並通知。</p>
+          <p id="capacity-error" class="field-error"></p>
+        </div>
 
         <div class="field field-wide check-field">
           <input id="is_published" name="is_published" type="checkbox">

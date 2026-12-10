@@ -17,6 +17,7 @@ const sampleEvent = {
   title: '海大校園搖滾音樂祭：海風之夜',
   description: '活動內容、參加方式及注意事項',
   location: '展示廳前廣場',
+  category: 'lecture',
   organizer: '熱音社 × 學生會',
   manager_id: 10,
   starts_at: '2030-05-20T10:00:00Z',
@@ -52,6 +53,7 @@ test('UI 靜態結構：event-detail.html 與 event-detail.css 具備線框圖�
     'event-organizer',
     'event-time',
     'event-location',
+    'event-category',
     'event-reg-period',
     'event-description',
     'event-status-text',
@@ -125,7 +127,7 @@ async function runEventJsInDom({ search = '?id=101', token = '', fetchHandler })
   const ids = [
     'page-loading', 'page-error', 'page-error-text', 'event-detail-box',
     'poster-title', 'event-title', 'event-organizer', 'event-time',
-    'event-location', 'event-reg-period', 'event-description',
+    'event-location', 'event-category' ,'event-reg-period', 'event-capacity', 'event-description',
     'event-status-text', 'register-btn', 'status-message-box'
   ];
 
@@ -203,6 +205,7 @@ for (const scenario of [
       token: scenario.token,
       fetchHandler: async (url, options = {}) => {
         if (options.method === 'POST') {
+          assert.match(String(url), /\/events\/101\/register$/, '應呼叫後端 POST /api/events/:id/register');
           assert.equal(options.headers.Authorization, `Bearer ${scenario.token}`);
           return {
             ok: true,
@@ -222,6 +225,7 @@ for (const scenario of [
     assert.equal(dom['#event-detail-box'].hidden, false, '應顯示活動詳情主卡片');
     assert.equal(dom['#event-title'].textContent, scenario.event.title);
     assert.equal(dom['#event-location'].textContent, scenario.event.location);
+    assert.equal(dom['#event-category'].textContent, scenario.event.category, '分類尚未載入名稱前應先顯示分類代碼');
     assert.equal(dom['#event-status-text'].textContent, scenario.expectStatus);
     assert.equal(dom['#register-btn'].disabled, !scenario.expectOpen);
 
@@ -235,3 +239,45 @@ for (const scenario of [
     }
   });
 }
+// US-11：名額顯示與候補狀態（UI-02 詳情頁是首頁點選活動後唯一顯示名額的地方）
+test('US-11：詳情頁顯示名額，額滿時按鈕為「加入候補」，候補成功後不顯示「已報名」', async () => {
+  const fullEvent = { ...sampleEvent, capacity: 1, registered_count: 1, waitlist_count: 2, remaining_spots: 0 };
+  const dom = await runEventJsInDom({
+    token: 'valid-jwt-token',
+    fetchHandler: async (url, options = {}) => {
+      if (options.method === 'POST') {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            message: '活動名額已滿，已加入候補名單（第 3 順位）',
+            data: { id: 9, status: 'waitlisted', waitlist_position: 3 }
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => fullEvent };
+    }
+  });
+
+  assert.equal(dom['#event-capacity'].textContent, '1 人（已額滿，目前候補 2 人）');
+  assert.equal(dom['#register-btn'].textContent, '加入候補');
+  assert.match(dom['#status-message-box'].textContent, /名額已滿/);
+
+  await dom['#register-btn'].onclick();
+  assert.equal(dom['#register-btn'].textContent, '已加入候補');
+  assert.equal(dom['#register-btn'].disabled, true);
+  assert.equal(dom['#status-message-box'].textContent, '活動名額已滿，已加入候補名單（第 3 順位）');
+});
+
+test('US-11：名額顯示「不限名額」與「剩餘 N 名」', async () => {
+  for (const [event, expected] of [
+    [{ ...sampleEvent, capacity: null }, '不限名額'],
+    [{ ...sampleEvent, capacity: 5, registered_count: 3, waitlist_count: 0, remaining_spots: 2 }, '5 人（剩餘 2 名）']
+  ]) {
+    const dom = await runEventJsInDom({
+      fetchHandler: async () => ({ ok: true, status: 200, json: async () => event })
+    });
+    assert.equal(dom['#event-capacity'].textContent, expected);
+    assert.equal(dom['#register-btn'].textContent, '報名活動');
+  }
+});

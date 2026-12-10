@@ -51,6 +51,16 @@ node --env-file=.env index.js
 
 ---
 
+## UI-01：活動分類篩選
+
+首頁使用 `GET /api/categories` 取得分類，並透過 `GET /api/events` 交叉篩選分類及關鍵字。公開列表及詳情只回傳已公開的活動。UI-05 一律從分類清單選擇分類，並以管理端點載入本人可編輯的草稿與已公開活動。完整介面與限制見 [活動分類規格](../docs/event-category-spec.md)。
+
+部署至既有資料庫時，先備份並停止舊版後端，在專案根目錄執行下列命令，再啟動新版後端：
+
+```powershell
+psql -X -v ON_ERROR_STOP=1 -f server/db/migrations/001_add_event_category.sql
+```
+
 ## NTOU-US-07：建立活動
 
 作為活動管理者或系統管理員，能建立並發布活動，以便讓校園使用者查看及報名。
@@ -59,7 +69,7 @@ node --env-file=.env index.js
 - **端點**：`POST /api/events`（建立活動）、`GET /api/events`（公開列表查詢）、`GET /api/events/:id`（單一活動詳情）。
 - **權限控制**：需在 Header 帶入 JWT Token（`Authorization: Bearer <token>`），且使用者角色必須為 `admin` 或 `event_manager`；一般使用者操作將回傳 `403 Forbidden`。
 - **欄位檢核**：
-  - 必填欄位：`title`（活動名稱）、`description`（說明）、`location`（地點）、`starts_at`（開始時間）、`ends_at`（結束時間）。缺漏時回傳 `400 Bad Request`。
+  - 必填欄位包含活動名稱、說明、地點、分類、活動開始與結束時間及報名期間。缺漏時回傳 `400 Bad Request`。
   - 時間邏輯：檢查時間格式是否符合 ISO 8601，且 `ends_at` 必須晚於 `starts_at`。
   - 報名期間為必填。報名截止時間須晚於報名開始時間，且不得晚於活動開始時間。
 
@@ -182,6 +192,19 @@ npm.cmd run test:ui07
 npm.cmd run preview:ui07   # http://127.0.0.1:8127/__test__/login/admin
 ```
 
+## US-11：名額與候補機制（AFR-03）
+
+活動可設定名額上限 `capacity`（不填＝不限名額）。額滿後報名會建立 `waitlisted`（候補）紀錄並回傳順位；
+正式報名者取消或名額調高時，系統依加入順序自動遞補並寄通知（目前印在後端主控台）。
+報名、取消、修改活動都先鎖定活動列，併發操作也不會超額。
+
+- 既有資料庫須先備份再執行 `database/add_capacity_waitlist.sql`（可重複執行；既有活動維持不限名額）。
+- 完整規則、API 與資料庫變更見 [US-11 文件](../docs/us-11.md)。
+
+```powershell
+npm.cmd run test:us11
+```
+
 執行測試：
 
 ```powershell
@@ -207,11 +230,11 @@ npm.cmd test
 
 ### 相關檔案
 - 根目錄 `event-detail.html`、`event-detail.css`、`event-detail.js`：活動詳情與報名頁前端介面與互動邏輯。
-- `tests/event-detail-test.js`：前端 DOM 結構、單一活動查詢與報名狀態互動測試（使用記憶體資料與注入 pool，不連線真實資料庫）。
+- `tests/event-detail.test.js`：前端 DOM 結構、單一活動查詢與報名狀態互動測試（使用記憶體資料與注入 pool，不連線真實資料庫）。
 
 ### 執行活動詳情頁測試
 
 在 `server` 目錄下執行：
 
 ```powershell
-node --test tests/event-detail-test.js
+node --test tests/event-detail.test.js

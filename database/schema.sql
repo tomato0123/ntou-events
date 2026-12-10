@@ -30,6 +30,7 @@ CREATE TABLE public.events (
     title VARCHAR(100) NOT NULL,
     description TEXT NOT NULL,
     location VARCHAR(200) NOT NULL,
+    category VARCHAR(20) NOT NULL,
     -- 舊資料遷移期間允許 NULL；新活動由後端填入登入建立者。
     manager_id INTEGER,
     starts_at TIMESTAMP WITH TIME ZONE NOT NULL,
@@ -37,18 +38,27 @@ CREATE TABLE public.events (
     registration_opens_at TIMESTAMP WITH TIME ZONE NOT NULL,
     registration_closes_at TIMESTAMP WITH TIME ZONE NOT NULL,
     is_published BOOLEAN NOT NULL DEFAULT false,
+    -- US-11 活動人數上限；NULL 表示不限名額。
+    capacity INTEGER,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL
         DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT events_manager_id_fkey
         FOREIGN KEY (manager_id) REFERENCES public.users (id),
+    CONSTRAINT events_category_check
+        CHECK (category IN ('lecture', 'club', 'sports', 'other')),
     CONSTRAINT events_time_valid
         CHECK (ends_at > starts_at),
     CONSTRAINT events_registration_period_valid
         CHECK (registration_opens_at < registration_closes_at),
     CONSTRAINT events_registration_before_start
-        CHECK (registration_closes_at <= starts_at)
+        CHECK (registration_closes_at <= starts_at),
+    CONSTRAINT events_capacity_positive
+        CHECK (capacity IS NULL OR capacity > 0)
 );
+
+CREATE INDEX idx_events_category_starts_at
+    ON public.events (category, starts_at, id);
 
 -- 報名紀錄
 CREATE TABLE public.registrations (
@@ -58,20 +68,27 @@ CREATE TABLE public.registrations (
     status VARCHAR(20) NOT NULL DEFAULT 'registered',
     registered_at TIMESTAMP WITH TIME ZONE NOT NULL
         DEFAULT CURRENT_TIMESTAMP,
+    -- US-11 候補遞補為正式報名的時間；NULL 表示非遞補而來。
+    promoted_at TIMESTAMP WITH TIME ZONE,
 
     CONSTRAINT registrations_user_id_fkey
         FOREIGN KEY (user_id) REFERENCES public.users (id),
     CONSTRAINT registrations_event_id_fkey
         FOREIGN KEY (event_id) REFERENCES public.events (id),
     CONSTRAINT registrations_status_check
-        CHECK (status IN ('registered', 'cancelled'))
+        CHECK (status IN ('registered', 'waitlisted', 'cancelled'))
 );
 
--- 同一使用者在同一活動最多只能有一筆有效報名。
+-- 同一使用者在同一活動最多只能有一筆有效（正式或候補）報名。
 -- cancelled 不在索引範圍內，因此取消後可重新報名並保留舊紀錄。
 CREATE UNIQUE INDEX registrations_one_active
     ON public.registrations (user_id, event_id)
-    WHERE status = 'registered';
+    WHERE status IN ('registered', 'waitlisted');
+
+-- US-11 候補順位：依加入時間、編號排序。
+CREATE INDEX registrations_waitlist_order
+    ON public.registrations (event_id, registered_at, id)
+    WHERE status = 'waitlisted';
 
 -- 權限異動紀錄（BFR-05、NFR-08）：保存操作者、變更對象、變更前後角色及時間。
 -- 只新增不修改；角色變更與紀錄在同一條 SQL 陳述式內寫入。
