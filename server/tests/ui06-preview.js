@@ -30,11 +30,10 @@ const common3 = { location: '展示廳', starts_at: '2030-01-01T01:00:00Z', ends
 const common4 = { location: '圖書館', starts_at: '2030-01-01T01:00:00Z', ends_at: '2030-01-01T04:00:00Z' };
 
 mockEvents.push(
-  { ...common, id: 201, title: '海洋永續講座（測試）', manager_id: 10, description:'測一個天崩地裂',
-    starts_at: '2025-01-01T01:00:00Z', ends_at: '2025-01-01T04:00:00Z' },
-  { ...common, id: 202, title: '校園交流工作坊・空名單（測試）', manager_id: 10 },
-  { ...common, id: 203, title: '其他管理者的活動（測試）', manager_id: 20 },
-  { ...common, id: 204, title: '尚未指定負責人的活動（測試）', manager_id: null });
+  { ...common1, id: 201, title: '海洋永續講座（測試）', manager_id: 10, description:'測一個天崩地裂',starts_at: '2025-01-01T01:00:00Z', ends_at: '2025-01-01T04:00:00Z' },
+  { ...common3, id: 202, title: '校園交流工作坊・空名單（測試）', manager_id: 10 },
+  { ...common4, id: 203, title: '其他管理者的活動（測試）', manager_id: 20 },
+  { ...common2, id: 204, title: '尚未指定負責人的活動（測試）', manager_id: null });
 mockRegistrations.push(
   { id: 1001, event_id: 201, user_id: 101, status: 'registered', registered_at: '2024-12-01T00:00:00Z' },
   { id: 1002, event_id: 201, user_id: 102, status: 'cancelled', registered_at: '2024-12-01T01:00:00Z' },
