@@ -51,24 +51,6 @@
   const dialog = document.querySelector('#event-dialog');
   const closeDialogBtn = document.querySelector('#close-dialog');
 
-  function openAccountDialog() {
-    if (!dialog) return;
-    const catEl = document.querySelector('#dialog-category');
-    const dlgTitleEl = document.querySelector('#dialog-title');
-    const bodyEl = document.querySelector('#dialog-body');
-    if (catEl) catEl.textContent = '帳號服務';
-    if (dlgTitleEl) dlgTitleEl.textContent = '我的報名';
-    if (bodyEl && typeof document.createElement === 'function') {
-      const p = document.createElement('p');
-      p.className = 'dialog-description';
-      p.textContent = '「我的報名」頁面（UI-04）尚未開放；登入與註冊請使用右上角的帳號選項。';
-      bodyEl.replaceChildren(p);
-    }
-    if (!dialog.open && typeof dialog.showModal === 'function') {
-      dialog.showModal();
-    }
-  }
-
   if (closeDialogBtn && dialog) {
     closeDialogBtn.addEventListener('click', () => dialog.close());
     dialog.addEventListener('click', event => {
@@ -86,11 +68,7 @@
     });
   }
 
-  if (typeof document.querySelectorAll === 'function') {
-    document.querySelectorAll('[data-account]').forEach(btn => {
-      btn.addEventListener('click', openAccountDialog);
-    });
-  }
+
 
   // ===== 時間格式化（Asia/Taipei）=====
   const dateFormat = new Intl.DateTimeFormat('zh-TW', {

@@ -103,6 +103,9 @@ test('模擬資料：額滿轉候補、依序遞補並通知，名額欄位正�
   const mine = (await getMyRegistrations(3)).data[0];
   assert.equal(mine.status, 'registered');
   assert.ok(mine.promoted_at);
+  assert.deepEqual(mine.event, {
+    title: base.title, location: base.location, starts_at: base.starts_at, ends_at: base.ends_at
+  });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'u3@mail.ntou.edu.tw');
   assert.match(sent[0].subject, /候補遞補成功/);

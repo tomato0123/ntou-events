@@ -363,10 +363,16 @@ async function getMyRegistrations(userId, customPool = null) {
 
   if (isMockMode) {
     const list = mockRegistrations.filter(r => r.user_id === safeUserId)
-      .map(r => ({
-        ...registrationData({ ...r, waitlist_position: mockWaitlistPosition(mockRegistrations, r) }),
-        attendance_status: visibleAttendanceStatus(r)
-      }));
+      .flatMap(r => {
+        const event = mockEvents.find(item => item.id === r.event_id);
+        if (!event) return [];
+        const { title, location, starts_at, ends_at } = event;
+        return [{
+          ...registrationData({ ...r, waitlist_position: mockWaitlistPosition(mockRegistrations, r) }),
+          attendance_status: visibleAttendanceStatus(r),
+          event: { title, location, starts_at, ends_at }
+        }];
+      });
     return { data: list };
   }
 
