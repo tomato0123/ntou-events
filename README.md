@@ -87,3 +87,8 @@ US-05 已提供 `GET /api/users/me/registrations`，登入者可查詢自己的�
 
 新資料庫由 `schema.sql` 建立 `notifications`（站內通知）與 `notification_emails`（Email 待寄佇列）資料表。
 既有資料庫請先備份，再執行 `database/add_notifications.sql`（可重複執行，不修改既有資料）。
+已建立過舊版 US-09 資料表的資料庫也要重新執行一次，以支援活動下架通知（`event_unpublished`）與開發模式紀錄（`logged`）。
+
+已公開活動的名稱、時間或地點變更，或活動下架時，系統以站內通知與 Email 通知正式與候補報名者。
+Email 預設 `MAIL_TRANSPORT=console`（只印在後端主控台）；要實際寄信請在 `server/.env` 設定 SMTP，
+步驟見 [後端說明](server/README.md#email-寄送設定us-02us-09us-11-共用)，規格見 [US-09 文件](docs/us-09-notifications.md)。

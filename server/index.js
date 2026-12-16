@@ -36,6 +36,7 @@ const {
   retryFailedEmails,
   startEmailRetryWorker
 } = require('./notification-service');
+const { checkMailConfig } = require('./mail-adapter');
 const {
   register: registerAccount,
   login: loginAccount,
@@ -535,6 +536,10 @@ if (require.main === module) {
   app.listen(PORT, HOST, () => {
     console.log(`後端已啟動：http://${HOST}:${PORT}`);
   });
+  // 寄信設定：只檢查並提示，不中止啟動；設定錯誤時寄信會失敗並進入重試，不會假裝寄出
+  const mail = checkMailConfig();
+  if (!mail.ok) console.error(`Email 設定錯誤，信件將寄送失敗：${mail.errors.join('；')}`);
+  else if (mail.transport === 'console') console.warn('注意：MAIL_TRANSPORT=console，Email 只會印在主控台，不會實際寄出');
   // US-09／NFR-07：每分鐘重寄到期的異動通知 Email
   startEmailRetryWorker();
 }

@@ -53,7 +53,8 @@ UPDATE users SET role = 'admin' WHERE email = 'your.name@mail.ntou.edu.tw';
 | `ALLOWED_CAMPUS_EMAIL_DOMAINS` | 允許註冊的網域，逗號分隔（含子網域）。**範例值 `mail.ntou.edu.tw,ntou.edu.tw` 須由小組確認**；未設定時註冊回 503 |
 | `PUBLIC_APP_URL` | 驗證信連結的網站網址，須與實際開啟網頁的網址相同（預設 `http://127.0.0.1:<PORT>`） |
 | `EMAIL_VERIFICATION_TTL_MINUTES` | 驗證連結有效分鐘數，預設 1440 |
-| `MAIL_TRANSPORT` | 目前只有 `console`：**不寄出真實信件**，驗證連結印在後端主控台。正式寄信須小組提供 SMTP 後接上（`server/mail-adapter.js` 介面不變，可沿用 loginAndRegist 的 nodemailer adapter） |
+| `MAIL_TRANSPORT` | `console`（預設）：**不寄出真實信件**，驗證連結印在後端主控台，註冊回應 `verification_email.status` 為 `console`。`smtp`：以 Nodemailer 經 SMTP 實際寄出，成功為 `sent`；需設定下列 `SMTP_*` 與 `MAIL_FROM`，設定缺漏或錯誤時為 `failed`（帳號仍建立，可之後重寄），不會改用 console。寄信服務與 US-09、US-11 共用（`server/mail-adapter.js`） |
+| `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE`、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM` | SMTP 伺服器、埠號（587／465）、是否 TLS 直連、登入帳號與密碼（或應用程式密碼）、寄件者。只寫在自己的 `server/.env`，不可提交；錯誤訊息與日誌會移除帳號與密碼。說明見 `server/.env.example` |
 
 ## 頁面
 
@@ -74,7 +75,7 @@ npm.cmd test          # 全部後端測試（含 tests/auth.test.js）
 
 ## 限制
 
-- 未實際寄信（無 SMTP）；正式校園網域待小組確認。
+- 已支援 SMTP（`MAIL_TRANSPORT=smtp`），自動測試以替身取代郵件伺服器；尚未以小組正式 SMTP 帳號實際寄信驗證。正式校園網域待小組確認。
 - 登出只清除本分頁 Token，已複製的 JWT 在到期前仍有效（同 loginAndRegist 的限制）。
 - 未做登入嘗試次數限制；重寄節流以帳號為單位，未做來源 IP 節流。
 - 首頁尚無報名按鈕（US-03 前端未完成）。後端報名 API 已檢查 Email 驗證、活動公開狀態與報名期間。

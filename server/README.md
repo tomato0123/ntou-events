@@ -162,7 +162,7 @@ Content-Type: application/json
 頁面為 `login.html`、`register.html`、`verify-email.html`。未完成 Email 驗證不可報名活動。
 
 - `server/.env` 須設定 `JWT_SECRET`（未設定拒絕啟動）與 `ALLOWED_CAMPUS_EMAIL_DOMAINS`，其餘見 `.env.example`。
-- 目前不寄真實信件：驗證連結印在後端主控台（`MAIL_TRANSPORT=console`）。
+- 預設不寄真實信件：驗證連結印在後端主控台（`MAIL_TRANSPORT=console`）。要實際寄信請見下方「Email 寄送設定」。
 - 既有資料庫先備份，再執行 `database/add_auth_email_verification.sql`。
 - 第一位系統管理員需在資料庫手動設定。完整說明見 [帳號功能文件](../docs/auth-login.md)。
 
@@ -248,16 +248,60 @@ node --test tests/event-detail.test.js
 
 ## US-09：修改活動並發送通知
 
-活動負責人修改活動的名稱、時間或地點時（SRD AFR-01），系統通知該活動的正式與候補報名者：
+依 SRD AFR-01，**已公開**活動的名稱、開始時間、結束時間或地點有實際變更，或活動由公開改為未公開（下架）時，
+系統通知該活動的正式與候補報名者（不含已取消報名者）：
+
+| 修改前 → 修改後 | 行為 |
+|---|---|
+| 未公開 → 未公開 | 不通知 |
+| 未公開 → 公開（首次發布、重新發布） | 不通知 |
+| 公開 → 公開 | 核心欄位有實際變更才發「活動異動」通知；多個欄位整合為一則 |
+| 公開 → 未公開 | 發「活動下架」通知（不是取消，報名紀錄不變）；同時改核心欄位也只發這一則 |
 
 - **站內通知**：寫入 `notifications`，登入後頁首顯示「通知」與未讀數量，`notifications.html` 可查看並標為已讀。
-- **Email**：同一交易內排入 `notification_emails`，交易提交後才寄出。寄信沿用 `mail-adapter.js`，
-  目前預設 `MAIL_TRANSPORT=console`，信件內容印在後端主控台。
+- **Email**：同一交易內排入 `notification_emails`，交易提交後才寄出（寄信服務見下方「Email 寄送設定」）。
 - **失敗與重試（NFR-07）**：寄信失敗不影響已保存的修改。後端每分鐘自動重寄到期的信件，
   依 1、5、15、60 分鐘退避，嘗試 5 次仍失敗即標為 `failed`。活動負責人在編輯頁可看到寄送狀態與失敗原因，
   並按「重新寄送失敗的通知信」手動重試。
 
-既有資料庫請先備份，再執行 `database/add_notifications.sql`。詳細規格見 `docs/us-09-notifications.md`。
+既有資料庫請先備份，再執行 `database/add_notifications.sql`（可重複執行；舊版 US-09 資料表會一併放寬狀態限制）。
+詳細規格見 `docs/us-09-notifications.md`。
+
+## Email 寄送設定（US-02、US-09、US-11 共用）
+
+寄信統一經過 `server/mail-adapter.js`，由 `server/.env` 的 `MAIL_TRANSPORT` 決定：
+
+| `MAIL_TRANSPORT` | 行為 |
+|---|---|
+| `console`（預設） | 不寄出真實信件，內容印在後端主控台。驗證信狀態為 `console`；異動通知 Email 記為 `logged`，不算已寄出 |
+| `smtp` | 以 Nodemailer 經 SMTP 實際寄出；需設定 `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE`、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM` |
+
+- 設定缺漏或錯誤時，後端啟動會在主控台列出錯誤的**變數名稱**（不印出值），寄信一律失敗並進入重試，**不會改用 console、也不會顯示為已寄出**。
+- SMTP 錯誤寫入日誌、資料庫與回應前，會移除 `SMTP_USER`、`SMTP_PASS`。
+- 帳號密碼只寫在自己的 `server/.env`（已列入 `.gitignore`），不可提交。
+
+本機以 SMTP 測試的步驟：
+
+1. 準備測試用信箱（不要使用真實使用者的 Email），例如 Gmail 開啟兩步驟驗證後建立「應用程式密碼」，或使用 Mailtrap 等測試信箱服務。
+2. 在 `server/.env` 設定：
+
+   ```
+   MAIL_TRANSPORT=smtp
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_SECURE=false
+   SMTP_USER=你的測試信箱
+   SMTP_PASS=應用程式密碼
+   MAIL_FROM="海大活動報名系統 <你的測試信箱>"
+   ```
+
+3. 重新啟動後端，主控台不應出現「Email 設定錯誤」。
+4. 以測試信箱註冊帳號（驗證信）；或讓測試帳號報名已公開活動後修改地點（異動通知），到收件匣確認。
+5. 在活動編輯頁查看「異動通知 Email」狀態應為「已寄出」。
+
+```powershell
+npm.cmd run test:mail
+```
 
 ```powershell
 npm.cmd run test:us09

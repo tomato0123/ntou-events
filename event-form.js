@@ -220,10 +220,13 @@ const emailRetry = $('#email-retry');
 let emailGeneration = 0;
 
 function renderEmailStatus(data) {
-  const total = data.pending + data.sent + data.failed;
+  const logged = data.logged || 0;
+  const total = data.pending + data.sent + logged + data.failed;
   emailPanel.hidden = total === 0;
   emailRetry.hidden = data.failed === 0;
   const parts = [`已寄出 ${data.sent} 封`];
+  // 開發模式（MAIL_TRANSPORT=console）只印在後端主控台，不可當成已寄出
+  if (logged) parts.push(`開發模式僅印在主控台、未實際寄出 ${logged} 封`);
   if (data.pending) parts.push(`等待寄送或自動重試中 ${data.pending} 封`);
   if (data.failed) {
     const who = data.failures.map(item => `${item.user_name || '（未填姓名）'}：${item.last_error || '寄送失敗'}`);
@@ -351,15 +354,22 @@ form.addEventListener('submit', async event => {
     fillForm(saved);
     setEditing(saved.id);
     await refreshOptions();
-    // US-09：修改了名稱、時間或地點時，後端會通知正式與候補報名者並回傳人數與 Email 寄送結果
+    // US-09（AFR-01）：已公開活動的核心資訊異動或下架時，後端會通知正式與候補報名者，
+    // 並回傳通知類型、人數與 Email 寄送結果
     const email = saved.email;
-    const emailText = !email ? ''
-      : email.error ? `Email 暫時無法寄送，系統會自動重試。`
-      : `Email 已寄出 ${email.sent} 封${email.retrying ? `，${email.retrying} 封寄送失敗、系統會自動重試` : ''}。`;
-    const notified = isEdit && saved.changed_fields?.length
+    const emailParts = !email ? []
+      : email.error ? ['Email 暫時無法寄送，系統會自動重試']
+      : [
+        `Email 已寄出 ${email.sent} 封`,
+        ...(email.logged ? [`開發模式僅印在主控台、未實際寄出 ${email.logged} 封`] : []),
+        ...(email.retrying ? [`${email.retrying} 封寄送失敗、系統會自動重試`] : []),
+        ...(email.failed ? [`${email.failed} 封已達重試上限`] : [])
+      ];
+    const kind = saved.notification_type === 'event_unpublished' ? '活動下架通知' : '活動異動通知';
+    const notified = isEdit && saved.notification_type
       ? (saved.notified_count > 0
-        ? `已發送站內通知給 ${saved.notified_count} 位報名者；${emailText}`
-        : '目前沒有報名者，未發送通知。')
+        ? `已發送${kind}給 ${saved.notified_count} 位報名者（站內通知）；${emailParts.join('，')}。`
+        : `目前沒有報名者，未發送${kind}。`)
       : '';
     setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}，名額${saved.capacity == null ? '不限' : ` ${saved.capacity} 人`}。${notified}`);
   } catch (error) {

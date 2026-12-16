@@ -2,7 +2,8 @@
 // - 站內通知與 Email 待寄紀錄在修改活動的同一個資料庫交易內寫入：
 //   活動修改成功就一定有通知與待寄信件，修改失敗就都不會留下。
 // - 通知正式報名（registered）與候補（waitlisted）者；已取消報名者不通知。
-// - Email 在交易提交後才寄出；寄送失敗不影響已保存的修改，改以退避時間自動重試，
+// - Email 在交易提交後才寄出（MAIL_TRANSPORT=smtp 實際寄出；console 只記錄為 logged，不算已寄出）；
+//   寄送失敗不影響已保存的修改，改以退避時間自動重試，
 //   超過上限標為 failed，活動負責人可查看錯誤狀態並手動重試（NFR-07）。
 // - 使用者只能讀取、標記自己的通知。
 const { Pool } = require('pg');
@@ -110,6 +111,39 @@ function buildEventUpdateNotice(before, changes) {
   };
 }
 
+/**
+ * 活動下架通知。下架只是暫停公開，不是取消活動，也不變更任何人的報名狀態；
+ * 同時修改的核心資訊一併列在同一則通知內，不另發異動通知。
+ */
+function buildEventUnpublishedNotice(before, changes) {
+  const lines = changes.map(change => `${change.label}：${change.from} → ${change.to}`);
+  return {
+    type: 'event_unpublished',
+    title: `活動下架：${before.title}`.slice(0, 200),
+    message: [
+      `你報名的活動「${before.title}」已由主辦者下架，暫時不會出現在活動列表與搜尋結果。`,
+      '下架不代表活動取消，你的報名或候補紀錄維持不變；如有後續安排，主辦者會再通知。',
+      ...(lines.length ? ['同時更新的資訊：', ...lines] : [])
+    ].join('\n')
+  };
+}
+
+/**
+ * 依修改前後的公開狀態與核心欄位，決定是否發送 AFR-01 通知（小組決策）：
+ * - 未公開 → 未公開：不通知（未發布活動的編輯）
+ * - 未公開 → 公開：首次發布或重新發布，不屬於 AFR-01 異動，不通知
+ * - 公開 → 公開：名稱、開始／結束時間、地點有實際變更才通知（同一時間點換時區寫法不算）
+ * - 公開 → 未公開：發送下架通知；同時修改核心資訊時只發這一則
+ * 說明、分類、報名期間、名額等其他欄位不觸發通知。
+ * @returns {{changes: object[], notice: object|null}}
+ */
+function planEventNotice(before, after) {
+  const changes = describeEventChanges(before, after);
+  if (before.is_published !== true) return { changes, notice: null };
+  if (after.is_published !== true) return { changes, notice: buildEventUnpublishedNotice(before, changes) };
+  return { changes, notice: changes.length ? buildEventUpdateNotice(before, changes) : null };
+}
+
 // 會收到異動通知的報名狀態
 const NOTIFY_STATUSES = ['registered', 'waitlisted'];
 
@@ -200,12 +234,17 @@ function errorText(error) {
 }
 
 // 逐封寄送並回報結果；任何一封失敗都不會中斷其他信件
+// 寄送結果：sent＝經 SMTP 實際寄出；logged＝開發模式（MAIL_TRANSPORT=console）只印在主控台、未實際寄出
+const emptySummary = count => ({ attempted: count, sent: 0, logged: 0, retrying: 0, failed: 0 });
+
 async function sendClaimed(claimed, onSent, onFailed) {
-  const summary = { attempted: claimed.length, sent: 0, retrying: 0, failed: 0 };
+  const summary = emptySummary(claimed.length);
   for (const item of claimed) {
     const startedAt = Date.now();
+    let outcome;
     try {
-      await getMailer()(buildEmail(item));
+      const delivery = await getMailer()(buildEmail(item));
+      outcome = delivery === 'console' ? 'logged' : 'sent';
     } catch (error) {
       const final = item.attempts >= MAX_EMAIL_ATTEMPTS;
       console.error(`異動通知 Email 寄送失敗（通知編號 ${item.notification_id}，第 ${item.attempts} 次，`
@@ -220,12 +259,12 @@ async function sendClaimed(claimed, onSent, onFailed) {
       continue;
     }
     try {
-      await onSent(item);
+      await onSent(item, outcome);
     } catch (recordError) {
       // 信已寄出但狀態未寫入：租約到期後可能重寄一次，寧可重複也不漏寄
       console.error('記錄 Email 已寄出時發生錯誤：', recordError.message);
     }
-    summary.sent += 1;
+    summary[outcome] += 1;
   }
   return summary;
 }
@@ -233,7 +272,7 @@ async function sendClaimed(claimed, onSent, onFailed) {
 /**
  * 寄出到期的待寄 Email（可只處理單一活動）。不會丟出錯誤：
  * 資料庫或寄信發生問題時只記錄，回傳本次結果，未寄出的信件稍後由重試排程處理。
- * @returns {Promise<{attempted:number,sent:number,retrying:number,failed:number,error?:string}>}
+ * @returns {Promise<{attempted:number,sent:number,logged:number,retrying:number,failed:number,error?:string}>}
  */
 async function deliverPendingEmails(customPool = null, { eventId = null, limit = EMAIL_BATCH_SIZE } = {}) {
   const activePool = customPool || pool;
@@ -263,11 +302,11 @@ async function deliverPendingEmails(customPool = null, { eventId = null, limit =
 
     return await sendClaimed(
       claimed.rows,
-      item => activePool.query(
+      (item, outcome) => activePool.query(
         `UPDATE notification_emails
-         SET status = 'sent', sent_at = NOW(), last_error = NULL
+         SET status = $2, sent_at = NOW(), last_error = NULL
          WHERE id = $1`,
-        [item.id]
+        [item.id, outcome]
       ),
       (item, error, final) => activePool.query(
         `UPDATE notification_emails
@@ -279,7 +318,7 @@ async function deliverPendingEmails(customPool = null, { eventId = null, limit =
     );
   } catch (error) {
     console.error('處理待寄 Email 失敗：', error.message);
-    return { attempted: 0, sent: 0, retrying: 0, failed: 0, error: '暫時無法寄送 Email，系統會稍後重試' };
+    return { ...emptySummary(0), error: '暫時無法寄送 Email，系統會稍後重試' };
   }
 }
 
@@ -302,7 +341,7 @@ async function deliverPendingEmailsMock(eventId, limit) {
   }
   return sendClaimed(
     claimed,
-    item => Object.assign(item.row, { status: 'sent', sent_at: new Date().toISOString(), last_error: null }),
+    (item, outcome) => Object.assign(item.row, { status: outcome, sent_at: new Date().toISOString(), last_error: null }),
     (item, error, final) => Object.assign(item.row, {
       status: final ? 'failed' : 'pending',
       last_error: errorText(error),
@@ -328,6 +367,7 @@ async function getEventEmailStatus(eventId, customPool = null) {
     return {
       pending: count('pending'),
       sent: count('sent'),
+      logged: count('logged'),
       failed: count('failed'),
       failures: rows.filter(({ email }) => email.status === 'failed').map(({ email, notification }) => ({
         id: email.id,
@@ -362,6 +402,7 @@ async function getEventEmailStatus(eventId, customPool = null) {
   return {
     pending: byStatus.pending || 0,
     sent: byStatus.sent || 0,
+    logged: byStatus.logged || 0,
     failed: byStatus.failed || 0,
     failures: failures.rows
   };
@@ -510,6 +551,8 @@ module.exports = {
   NOTIFY_FIELDS,
   describeEventChanges,
   buildEventUpdateNotice,
+  buildEventUnpublishedNotice,
+  planEventNotice,
   notifyRegistrants,
   notifyRegistrantsMock,
   listMyNotifications,

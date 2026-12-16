@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS public.notifications (
     CONSTRAINT notifications_event_id_fkey
         FOREIGN KEY (event_id) REFERENCES public.events (id),
     CONSTRAINT notifications_type_check
-        CHECK (type IN ('event_updated'))
+        CHECK (type IN ('event_updated', 'event_unpublished'))
 );
 
 -- 「我的通知」依時間由新到舊列出
@@ -196,8 +196,9 @@ CREATE INDEX IF NOT EXISTS notifications_event
     ON public.notifications (event_id);
 
 -- Email 待寄佇列：每則站內通知對應一封 Email，與通知在同一交易內寫入，交易提交後才寄出。
--- 寄送失敗不影響活動修改；依 next_attempt_at 自動重試，
--- 嘗試 5 次仍失敗即標為 failed，可由活動負責人手動重試（NFR-07）。
+-- status：pending 待寄或等待重試；sent 已經由 SMTP 寄出；
+--         logged 開發模式（MAIL_TRANSPORT=console）只印在主控台、未實際寄出；failed 嘗試 5 次仍失敗。
+-- 寄送失敗不影響活動修改；依 next_attempt_at 自動重試，failed 可由活動負責人手動重試（NFR-07）。
 CREATE TABLE IF NOT EXISTS public.notification_emails (
     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     notification_id INTEGER NOT NULL,
@@ -215,7 +216,7 @@ CREATE TABLE IF NOT EXISTS public.notification_emails (
     CONSTRAINT notification_emails_notification_unique
         UNIQUE (notification_id),
     CONSTRAINT notification_emails_status_check
-        CHECK (status IN ('pending', 'sent', 'failed')),
+        CHECK (status IN ('pending', 'sent', 'logged', 'failed')),
     CONSTRAINT notification_emails_attempts_check
         CHECK (attempts >= 0)
 );

@@ -17,7 +17,8 @@
     "test:ui07": "node --test tests/admin-users.test.js tests/user-role-service.test.js",
     "test:us11": "node --test tests/capacity-waitlist.test.js tests/registration-lifecycle.test.js",
     "preview:ui07": "node tests/ui07-preview.js",
-    "test:us09": "node --test tests/event-notifications.test.js"
+    "test:us09": "node --test tests/event-notifications.test.js tests/mail-adapter.test.js",
+    "test:mail": "node --test tests/mail-adapter.test.js"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +28,7 @@
     "cors": "^2.8.5",
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
+    "nodemailer": "^10.6.7",
     "pg": "^8.23.1"
   }
 }
