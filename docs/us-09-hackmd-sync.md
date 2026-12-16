@@ -21,15 +21,15 @@
 
 ### 1-1 版次變更記錄：在表格最後新增一列
 
-```markdown
+````markdown
 | 1.5 | 定稿 AFR-01 活動異動通知（核心欄位、下架通知、站內通知＋Email、通知對象）；補充 US-09 故事卡片、NFR-07 重試規則、UI-05 通知狀態、通知頁與 US-09 追溯表。 | 2026-12-16 |
-```
+````
 
 並將「最後修訂日期」改為 `2026-12-16`。
 
 ### 1-2 2.2 系統架構與實作方案：在架構圖說明段落之後新增
 
-```markdown
+````markdown
 #### Email 與活動異動通知架構（US-09，2026-12-16）
 
 ```text
@@ -54,7 +54,7 @@
                                       ▲
               背景重試排程（每分鐘）：重寄到期信件，1／5／15／60 分鐘，5 次後 failed
 ```
-```
+````
 
 - **寄信服務（`server/mail-adapter.js`）**：US-02 驗證信、US-09 通知、US-11 遞補信共用。`MAIL_TRANSPORT=smtp` 以 Nodemailer 寄出；`console` 為開發模式。設定錯誤時寄信失敗，不假裝成功、不自動改用 console；錯誤訊息移除 SMTP 帳號與密碼。
 - **通知模組（`server/notification-service.js`）**：依 AFR-01 判斷是否通知、寫入站內通知與待寄佇列、寄送與重試、提供寄送狀態與手動重試。
@@ -68,7 +68,7 @@
 
 表格中 NTOU-US-09 那一列維持不變。在表格之後新增：
 
-```markdown
+````markdown
 #### NTOU-US-09 修改活動並通知已報名者
 
 - **故事：** 作為活動管理者，我能修改活動資訊並通知已報名者，以便讓參與者掌握最新資訊。
@@ -89,20 +89,20 @@
   - 模擬通知寫入失敗，確認活動修改整筆復原。
   - 以非負責人修改活動、查看寄送狀態或讀取他人通知，確認遭拒絕。
 - **對應需求：** AFR-01、NFR-04、NFR-07、UI-05、UI-09。
-```
+````
 
 ### 1-4 5.1.5 UI-05 活動建立與編輯：取代「主要元件」與「操作方式」兩行
 
-```markdown
+````markdown
 **主要元件：** 活動名稱、說明、地點、活動時間、報名期間、公開狀態、儲存按鈕；編輯模式另有「異動通知 Email」寄送狀態區與「重新寄送失敗的通知信」按鈕。  
 **操作方式：** 管理者填寫活動資料並送出。系統檢查必填欄位及時間設定，成功後儲存活動，失敗時顯示錯誤訊息。修改已發布活動的核心資訊或下架活動時，儲存成功訊息會顯示通知類型（活動異動／活動下架）、通知人數及 Email 寄送結果；寄送狀態區列出已寄出、等待重試、失敗數量與失敗原因（不顯示收件者 Email），有失敗時負責人可手動重新寄送。開發模式（未設定 SMTP）顯示「僅印在主控台、未實際寄出」，不得顯示為已寄出。
-```
+````
 
 ### 1-5 5.1 Wireframe：在 5.1.8 之後新增 5.1.9 UI-09 我的通知
 
 > 編號 UI-09 為本次提議，請小組確認是否採用此編號。
 
-```markdown
+````markdown
 #### 5.1.9 UI-09 我的通知
 
 ```text
@@ -128,25 +128,25 @@
 **主要元件：** 頁首通知連結與未讀數量、通知列表（標題、內容、時間、已讀狀態）、標為已讀及全部標為已讀按鈕。  
 **操作方式：** 使用者點選頁首「通知」進入列表，由新到舊顯示本人最近 50 則通知，可單則或全部標為已讀。使用者只能看到本人的通知。  
 **對應介面：** UI-09。
-```
+````
 
 ### 1-6 6.2 進階功能需求：取代 AFR-01 那一列
 
-```markdown
+````markdown
 | AFR-01 | 活動異動通知 | 活動管理者、系統管理員 | 當已發布活動的活動名稱、開始時間、結束時間或活動地點發生變更，或活動由已發布狀態轉為未發布狀態時，系統應自動透過站內通知及 Email 通知該活動的正式報名者與候補者，不包含已取消報名者。未發布活動的編輯及其他非核心資訊的修改，不觸發活動異動通知。 |
-```
+````
 
 ### 1-7 7.1 使用性、安全性與可靠性：取代 NFR-07 那一列
 
-```markdown
+````markdown
 | NFR-07 | 外部服務可靠性 | Email 及 Google 服務發生錯誤時，系統應保留核心報名結果，並提供錯誤狀態與必要的重試機制。活動異動通知 Email 須於活動修改的資料庫交易提交後才寄送；寄送失敗不得使活動修改復原，系統應保存失敗原因與嘗試次數，於 1、5、15、60 分鐘後自動重試，第 5 次仍失敗時標為失敗，並允許活動負責管理者查看寄送狀態及手動重新寄送。同一封通知信不得因多個重試程序同時執行而重複寄出。未設定或設定錯誤的寄信服務不得回報為寄送成功，錯誤訊息與紀錄不得包含 SMTP 密碼等憑證。 |
-```
+````
 
 ### 1-8 新增 9. US-09 需求追溯與測試案例
 
 SRD 目前沒有整份追溯矩陣，以下作為新增章節（放在第 8 章之後），並在目錄加入 `9. [US-09 需求追溯與測試案例](#section9)`。
 
-```markdown
+````markdown
 <a id="section9"></a>
 
 ## 9. US-09 需求追溯與測試案例（2026-12-16）
@@ -181,7 +181,7 @@ SRD 目前沒有整份追溯矩陣，以下作為新增章節（放在第 8 章�
 | TC-09-18 | 增加名額同時修改地點 | 修改當下名單收到異動通知；遞補者另收到遞補通知 |
 | TC-09-19 | US-02 驗證信、US-11 遞補信改用共用 SMTP | 原有行為不變 |
 | TC-09-20 | 下架同時修改核心資訊 | 每人只收到一則下架通知 |
-```
+````
 
 ---
 
@@ -191,15 +191,15 @@ SRD 目前沒有整份追溯矩陣，以下作為新增章節（放在第 8 章�
 
 原句改為：
 
-```markdown
+````markdown
 名額與候補、出席紀錄、權限變更稽核、Google Calendar 同步及地圖所需資料。
-```
+````
 
 > 名額與候補（US-11）、出席紀錄（US-10）、權限變更稽核（UI-07）若已由其他組員同步，請一併移除；本次只處理「通知」。
 
 ### 2-2 在「registrations：報名紀錄資料表」之後新增兩節
 
-```markdown
+````markdown
 ## notifications：站內通知資料表（2026-12-16，US-09）
 
 用來保存活動異動與活動下架的站內通知。每次修改活動，每位收件者最多一則。
@@ -261,21 +261,21 @@ SRD 目前沒有整份追溯矩陣，以下作為新增章節（放在第 8 章�
 | `notification_emails_due` | `(next_attempt_at, id) WHERE status = 'pending'` | 重試排程只掃描待寄信件 |
 
 收件 Email 不另外保存，寄送時從 `users.email` 讀取最新值。
-```
+````
 
 ### 2-3 「資料表關聯與唯一限制」：新增以下項目
 
-```markdown
+````markdown
 - `notifications.user_id` → `users.id`、`notifications.event_id` → `events.id`（預設 NO ACTION）。
 - `notification_emails.notification_id` → `notifications.id`，並設 UNIQUE：一則通知最多一封 Email。
 - 通知對象在同一交易內由 `registrations` 查出：`status IN ('registered', 'waitlisted')`，以 `SELECT DISTINCT user_id` 避免同一使用者重複；已取消報名者不通知。
-```
+````
 
 ### 2-4 ER 圖（可選）
 
 線上文件目前沒有 ER 圖。若要加入，可使用以下 Mermaid（只列與 US-09 相關的表與欄位）：
 
-```markdown
+````markdown
 ```mermaid
 erDiagram
     users ||--o{ registrations : "報名"
@@ -304,23 +304,23 @@ erDiagram
                           integer attempts
                           timestamptz next_attempt_at }
 ```
-```
+````
 
 ### 2-5 遷移說明：新增一段（可放在「結構核對結果與後續驗證」）
 
-```markdown
+````markdown
 ### US-09 通知資料表遷移（2026-12-16）
 
 - 新資料庫：`database/schema.sql` 已包含 `notifications` 與 `notification_emails`。
 - 既有資料庫：先備份，再執行 `database/add_notifications.sql`。可重複執行，只新增資料表與索引；對已建立舊版 US-09 資料表的資料庫，會以 `DROP CONSTRAINT IF EXISTS` 再 `ADD CONSTRAINT` 放寬類型與狀態限制（只增加允許值，既有資料一定符合）。不修改既有活動、報名、使用者或通知資料。
 - 已驗證（本機拋棄式 PostgreSQL 18）：空白資料庫建立、CI 遷移順序重複執行、舊版 US-09 資料表升級後接受 `event_unpublished` 與 `logged` 且拒絕其他值。各組員的資料庫須自行執行。
-```
+````
 
 ### 2-6 「文件與資料庫變更紀錄」：新增一列
 
-```markdown
+````markdown
 | 2026-12-16 | 新增 notifications、notification_emails（US-09 活動異動與下架通知、Email 待寄佇列與重試狀態）；從「尚未納入」移除通知 | US-09 分支新增 database/add_notifications.sql 與 schema.sql 對應段落；本機拋棄式資料庫已驗證，main 與其他組員的資料庫待合併後執行 |
-```
+````
 
 ---
 
@@ -334,17 +334,17 @@ erDiagram
 
 > 請依線上總覽表的欄位調整；以下假設欄位為「模組／方法／端點／權限／說明」。
 
-```markdown
+````markdown
 | 通知 | GET | `/api/users/me/notifications` | 已登入 | 取得本人站內通知（US-09） |
 | 通知 | PATCH | `/api/users/me/notifications/{id}/read` | 已登入 | 將本人一則通知標為已讀 |
 | 通知 | PATCH | `/api/users/me/notifications/read-all` | 已登入 | 將本人所有通知標為已讀 |
 | 通知 | GET | `/api/manage/events/{id}/notification-emails` | 活動負責人、`admin` | 查看活動通知 Email 寄送狀態 |
 | 通知 | POST | `/api/manage/events/{id}/notification-emails/retry` | 活動負責人、`admin` | 重新寄送失敗的通知 Email |
-```
+````
 
 ### 3-3 2.4 修改活動資訊：在 Response 之後新增「US-09 補充」
 
-```markdown
+````markdown
 **US-09 補充（2026-12-16）：活動異動與下架通知**
 
 - **通知規則（AFR-01）**：依修改前後的 `is_published` 判斷。
@@ -392,11 +392,11 @@ erDiagram
 - `404 Not Found`：活動不存在。
 - `409 Conflict`：名額少於目前正式報名人數（US-11）。
 :::
-```
+````
 
 ### 3-4 二、API 詳細規格：在「4. 管理模組」之後新增「5. 通知模組」
 
-```markdown
+````markdown
 ### 5. 通知模組 (Notifications)（2026-12-16，US-09）
 
 所有通知端點皆需登入（`Authorization: Bearer <token>`），並回傳 `Cache-Control: no-store`。錯誤回應沿用統一格式 `{ "error": "錯誤訊息" }`。
@@ -540,15 +540,15 @@ erDiagram
 - `403 Forbidden`：不是該活動的負責管理者。
 - `404 Not Found`：活動不存在。
 :::
-```
+````
 
 ### 3-5 新增同步紀錄段落（放在文件最後）
 
-```markdown
+````markdown
 ## 2026-12-16 US-09 活動異動通知規格補充
 
 - 新增「5. 通知模組」五個端點，並補充 2.4 的通知規則與回應欄位。
 - Email 寄送設定：`MAIL_TRANSPORT=console`（開發，記為 `logged`）或 `smtp`（`SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE`、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM`）。設定錯誤時寄送失敗，不回報成功；回應與紀錄不含 SMTP 密碼。
 - 1.1 註冊的 `verification_email.status` 在 `MAIL_TRANSPORT=smtp` 且寄出成功時為 `sent`，設定錯誤或寄送失敗時為 `failed`。
 - 實作與驗證狀態：US-09 分支已實作，後端自動測試與本機拋棄式 PostgreSQL 驗證通過；尚未合併 main，尚未以正式 SMTP 帳號實際寄信驗證。
-```
+````
