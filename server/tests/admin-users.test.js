@@ -19,6 +19,7 @@ const otherAdmin = { id: 4, name: '另一位管理員', email: 'admin2@example.t
 
 const eventInput = {
   title: '權限測試活動', description: '測試', location: '測試教室',
+  category: 'lecture',
   starts_at: '2030-01-10T10:00:00Z', ends_at: '2030-01-10T12:00:00Z',
   registration_opens_at: '2029-12-01T00:00:00Z', registration_closes_at: '2030-01-09T00:00:00Z'
 };

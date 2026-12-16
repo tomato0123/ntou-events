@@ -63,7 +63,8 @@ test('US-03：已公開活動在報名開放當下可報名', async t => {
   t.mock.method(Date, 'now', () => opensAt);
   const fixture = transactionDatabase([
     verifiedMember,
-    { rows: [publishedEvent] },
+    { rows: [{ ...publishedEvent, capacity: null }] }, // US-03 期間 + US-11 不限名額
+    { rows: [{ registered_count: 0, mine: null }] },
     {
       rowCount: 1,
       rows: [{
@@ -83,9 +84,11 @@ test('US-03：已公開活動在報名開放當下可報名', async t => {
   assert.equal(result.event_id, 101);
   assert.equal(fixture.calls[0].text, 'BEGIN');
   assert.match(fixture.calls[1].text, /email_verified_at.*FOR SHARE/);
-  assert.match(fixture.calls[2].text, /FROM events WHERE id = \$1 FOR SHARE/);
-  assert.match(fixture.calls[3].text, /INSERT INTO registrations/);
-  assert.equal(fixture.calls[4].text, 'COMMIT');
+  assert.match(fixture.calls[2].text, /FROM events WHERE id = \$1 FOR UPDATE/);
+  assert.match(fixture.calls[2].text, /is_published/);
+  assert.match(fixture.calls[4].text, /INSERT INTO registrations/);
+  assert.equal(fixture.calls[4].values[2], 'registered');
+  assert.equal(fixture.calls[5].text, 'COMMIT');
   assert.equal(fixture.calls.at(-1).text, 'RELEASE');
 });
 
@@ -94,7 +97,8 @@ test('US-03：重複有效報名回傳 409 並回滾', async t => {
   const duplicate = Object.assign(new Error('duplicate key'), { code: '23505' });
   const fixture = transactionDatabase([
     verifiedMember,
-    { rows: [publishedEvent] },
+    { rows: [{ ...publishedEvent, capacity: null }] },
+    { rows: [{ registered_count: 0, mine: null }] },
     duplicate
   ]);
 
@@ -142,18 +146,23 @@ test('US-02／US-03：未完成 Email 驗證不可報名，且不新增紀錄', 
 test('US-04：活動開始前可取消本人的有效報名，即使報名已截止', async t => {
   t.mock.method(Date, 'now', () => startsAt - 1);
   const fixture = transactionDatabase([
+    { rows: [{ event_id: 101 }] },
     { rows: [publishedEvent] },
-    { rows: [{ id: 501, user_id: 7, event_id: 101, status: 'cancelled', registered_at: new Date(opensAt) }] }
+    { rows: [{ status: 'registered' }] },
+    { rowCount: 1, rows: [{ id: 501, user_id: 7, event_id: 101, status: 'cancelled', registered_at: new Date(opensAt) }] },
+    { rowCount: 0, rows: [] } // US-11：沒有候補者可遞補
   ]);
 
   const result = await cancelMyRegistration(7, 501, fixture.database);
 
   assert.equal(result.status, 'cancelled');
-  assert.deepEqual(fixture.calls[1].values, [501, 7]);
-  assert.match(fixture.calls[1].text, /user_id = \$2/);
-  assert.match(fixture.calls[1].text, /status = 'registered'/);
-  assert.match(fixture.calls[1].text, /FOR SHARE OF e FOR NO KEY UPDATE OF r/);
-  assert.match(fixture.calls[2].text, /UPDATE registrations/);
+  assert.equal(result.previous_status, 'registered');
+  const update = fixture.calls.find(call => /UPDATE registrations\s+SET status = 'cancelled'/.test(call.text));
+  assert.deepEqual(update.values, [501, 7]);
+  assert.match(update.text, /user_id = \$2/);
+  assert.match(update.text, /status IN \('registered', 'waitlisted'\)/);
+  assert.match(fixture.calls[2].text, /SELECT starts_at FROM events WHERE id = \$1 FOR UPDATE/);
+  assert.ok(fixture.calls.some(call => /promoted_at = clock_timestamp/.test(call.text)), '正式報名取消後嘗試遞補');
   assert.equal(fixture.calls.at(-2).text, 'COMMIT');
 });
 
@@ -169,7 +178,7 @@ test('US-04：別人、已取消或不存在的報名均不可取消', async () 
 
 test('US-04：活動開始當下取消回傳 409 並保留原報名狀態', async t => {
   t.mock.method(Date, 'now', () => startsAt);
-  const fixture = transactionDatabase([{ rows: [publishedEvent] }]);
+  const fixture = transactionDatabase([{ rows: [{ event_id: 101 }] }, { rows: [publishedEvent] }]);
   await assert.rejects(cancelMyRegistration(7, 501, fixture.database), {
     statusCode: 409,
     message: '活動已開始，無法取消報名'

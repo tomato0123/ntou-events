@@ -15,6 +15,7 @@
     "test:us04": "node --test tests/registration-lifecycle.test.js",
     "test:us06": "node --test tests/user-role-service.test.js",
     "test:ui07": "node --test tests/admin-users.test.js tests/user-role-service.test.js",
+    "test:us11": "node --test tests/capacity-waitlist.test.js tests/registration-lifecycle.test.js",
     "preview:ui07": "node tests/ui07-preview.js"
   },
   "keywords": [],
