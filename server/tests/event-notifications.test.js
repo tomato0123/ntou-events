@@ -104,6 +104,10 @@ test('比對異動：只有名稱、時間、地點會觸發通知，時間以�
   assert.equal(changes[0].from, '2030/01/01 18:00');
   assert.equal(changes[0].to, '2030/01/02 18:00');
 
+  // 午夜顯示 00:00，且日期與時間之間是一般空白（不受 Node／ICU 版本影響）
+  const midnight = describeEventChanges(original, { ...original, ends_at: '2030-01-01T16:00:00Z' });
+  assert.equal(midnight[0].to, '2030/01/02 00:00');
+
   const notice = buildEventUpdateNotice(original, changes);
   assert.equal(notice.title, '活動異動：海洋講座');
   assert.match(notice.message, /開始時間：2030\/01\/01 18:00 → 2030\/01\/02 18:00/);

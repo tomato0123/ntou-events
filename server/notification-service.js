@@ -47,7 +47,8 @@ const taipeiTime = new Intl.DateTimeFormat('zh-TW', {
   day: '2-digit',
   hour: '2-digit',
   minute: '2-digit',
-  hour12: false
+  // 用 h23 而非 hour12: false：部分 ICU 版本會把午夜顯示成 24:00
+  hourCycle: 'h23'
 });
 
 function notificationError(statusCode, message) {
@@ -71,8 +72,15 @@ function sameValue(before, after, isTime) {
   return String(before ?? '') === String(after ?? '');
 }
 
+// 自行組出「YYYY/MM/DD HH:mm」：不同 Node／ICU 版本在日期與時間之間可能插入不同的空白字元
+// （例如 Node 22 為 U+2009），直接使用 format() 會讓通知內容隨執行環境而不同
+function formatTaipeiTime(value) {
+  const part = Object.fromEntries(taipeiTime.formatToParts(new Date(value)).map(p => [p.type, p.value]));
+  return `${part.year}/${part.month}/${part.day} ${part.hour}:${part.minute}`;
+}
+
 function display(value, isTime) {
-  return isTime ? taipeiTime.format(new Date(value)) : String(value);
+  return isTime ? formatTaipeiTime(value) : String(value);
 }
 
 /**
