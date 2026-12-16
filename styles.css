@@ -692,12 +692,30 @@ dialog::backdrop {
 .calendar-url {
   display: block;
   width: 100%;
+  min-width: 0;
   margin-top: 4px;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
   color: inherit;
   font: inherit;
+}
+
+.calendar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.calendar-message {
+  margin: 8px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.calendar-message:empty {
+  margin: 0;
 }
 
 

@@ -187,13 +187,58 @@ function openCalendarSubscription() {
   field.addEventListener('focus', () => field.select());
 
   const instructions = element('p', 'dialog-description',
-    '在電腦版 Google Calendar 的「其他日曆」選擇「透過網址」，貼上這個網址。更新時間由 Google 決定。');
-  const notes = ['訂閱會顯示所有公開活動。'];
+    '在電腦版 Google Calendar 的「其他日曆」選擇「透過網址」，貼上以下訂閱網址。');
+  const notes = ['訂閱包含所有已公開活動，不限於個人已報名活動。Google Calendar 決定更新時間，異動可能不會立即顯示。'];
   if (['localhost', '127.0.0.1', '[::1]'].includes(feed.hostname)) {
-    notes.push('Google 需要可從網際網路存取的網址，請在系統部署後使用正式網址訂閱。');
+    notes.push('本機網址無法讓 Google Calendar 從外部讀取，請在部署後使用公開的 HTTPS 網址。');
   }
+  const actions = element('div', 'calendar-actions');
+  const copy = element('button', 'button button-outline button-small', '複製訂閱網址');
+  const check = element('button', 'button button-outline button-small', '檢查訂閱來源');
+  const copyResult = element('p', 'calendar-message');
+  const checkResult = element('p', 'calendar-message');
+  copyResult.setAttribute('role', 'status');
+  checkResult.setAttribute('role', 'status');
+  copy.type = check.type = 'button';
+  actions.append(copy, check);
+
+  copy.addEventListener('click', async () => {
+    copy.disabled = true;
+    try {
+      await navigator.clipboard.writeText(field.value);
+      copyResult.textContent = '訂閱網址已複製。';
+    } catch {
+      field.focus();
+      field.select();
+      copyResult.textContent = '無法自動複製，請手動複製已選取的網址。';
+    } finally {
+      copy.disabled = false;
+    }
+  });
+
+  check.addEventListener('click', async () => {
+    check.disabled = true;
+    checkResult.textContent = '正在檢查訂閱來源…';
+    try {
+      const response = await fetch(feed, {
+        cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000)
+      });
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok || !/^text\/calendar(?:\s*;|$)/i.test(contentType)) throw new Error();
+      const content = (await response.text()).trim();
+      if (!/^BEGIN:VCALENDAR\r?\n/.test(content) || !/\r?\nEND:VCALENDAR$/.test(content)) throw new Error();
+      checkResult.textContent = '訂閱來源可正常讀取。請前往 Google Calendar 完成訂閱。';
+    } catch {
+      checkResult.textContent = '訂閱來源暫時無法讀取，請重新檢查。';
+    } finally {
+      check.textContent = '重新檢查';
+      check.disabled = false;
+    }
+  });
+
   openDialog('公開活動', '訂閱 Google Calendar',
-    instructions, label, field, element('p', 'dialog-notice', notes.join('')));
+    instructions, label, field, actions, copyResult, checkResult,
+    element('p', 'dialog-notice', notes.join('')));
 }
 
 function showEvent(id) {

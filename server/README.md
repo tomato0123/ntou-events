@@ -97,6 +97,8 @@ node --env-file=.env events-check.js
 
 ## US-05：查看自己的報名與取消紀錄
 
+US-12 會在本人的紀錄內附上 `event.is_published`，並僅對已公開且狀態為 `registered` 的紀錄附上 `event.description`。既有報名、候補與取消欄位維持原格式。
+
 目前已完成：
 - 依使用者編號查詢報名紀錄。
 - 回傳相關活動資訊。
@@ -244,3 +246,11 @@ npm.cmd test
 
 ```powershell
 node --test tests/event-detail.test.js
+```
+
+## US-12：公開活動行事曆
+
+- `GET /api/calendar.ics` 無需 JWT。成功回傳 UTF-8 iCalendar，錯誤回傳通用 JSON 訊息。細節見 [API 規格](../docs/api-spec-manager-id-proposed.md#26-取得公開活動行事曆us-12)。
+- 以正式的公開 HTTPS 網址供 Google Calendar 訂閱。本機可測試端點及 UI，無需 Google OAuth、API Key、環境變數或資料庫遷移。
+- 從專案根目錄執行 `npm test --prefix server` 或 `npm run test:us12 --prefix server`。PowerShell 若限制 npm 腳本，改用 `npm.cmd`。
+- `test:us05` 會寫入測試資料，僅可指向已套用 schema 的獨立測試 PostgreSQL。

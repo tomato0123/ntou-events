@@ -1,0 +1,2 @@
+# styles.css 既有內容使用 CRLF，差異檢查仍會回報行尾空白。
+/styles.css -text whitespace=cr-at-eol
