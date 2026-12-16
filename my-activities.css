@@ -5,6 +5,7 @@
 .registration-card h3 { overflow-wrap: anywhere; }
 .registration-card .meta-row { overflow-wrap: anywhere; }
 .registration-card .card-bottom { min-height: 53px; }
+.registration-calendar { border-top: 1px solid var(--line); margin-top: 10px; }
 .cancel-button { border: 1px solid #cad5d3; border-radius: 6px; background: white; color: var(--navy); padding: 7px 12px; font-size: 12px; }
 .cancel-button:hover { background: #edf3ef; }
 .registration-badge.waitlisted { background: #faf5e8; color: #715a2e; }

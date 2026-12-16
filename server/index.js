@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('node:path');
+const { formatPublicCalendar } = require('./calendar');
 const {
   CATEGORIES,
   createEvent,
@@ -58,7 +59,8 @@ for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manag
   'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
   'admin-users.html', 'admin-users.css', 'admin-users.js', 'login.html', 'register.html',
   'verify-email.html', 'account.css', 'account.js', 'account-nav.js', 'event-detail.html',
-  'event-detail.css', 'event-detail.js', 'notifications.html', 'notifications.css', 'notifications.js']) {
+  'event-detail.css', 'event-detail.js', 'notifications.html', 'notifications.css', 'notifications.js',
+  'calendar-link.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
@@ -214,6 +216,20 @@ app.get(
 // ==========================================
 // 2. 活動模組 (Events)
 // ==========================================
+
+// US-12：訂閱端可定期取得最新的公開活動。
+app.get('/api/calendar.ics', async (req, res) => {
+  try {
+    const events = await getAllEvents();
+    res.set('Cache-Control', 'no-cache')
+      .type('text/calendar')
+      .send(formatPublicCalendar(events));
+  } catch (error) {
+    console.error('取得公開行事曆失敗：', error.message);
+    res.set('Cache-Control', 'no-store').status(error.statusCode === 503 ? 503 : 500)
+      .json({ error: '取得公開行事曆失敗' });
+  }
+});
 
 function readEventId(value) {
   const id = Number(value);
