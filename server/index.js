@@ -49,7 +49,7 @@ for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manag
   'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
   'admin-users.html', 'admin-users.css', 'admin-users.js','login.html', 'register.html',
   'verify-email.html', 'account.css', 'account.js', 'account-nav.js','event-detail.html',
-  'event-detail.css','event-detail.js']) {
+  'event-detail.css','event-detail.js', 'event-map.js', 'event-map.css']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
@@ -62,6 +62,16 @@ app.get('/api-config.js', (req, res) => {
 // 健康檢查端點
 app.get('/api/health', (req, res) => {
   res.json({ message: '後端運作正常' });
+});
+
+// Only the deliberately enabled, restricted browser key is public. Never use a server key here.
+app.get('/api/maps/config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const enabled = process.env.GOOGLE_MAPS_BROWSER_KEY_ENABLED === 'true';
+  res.json({
+    browserKey: enabled ? (process.env.GOOGLE_MAPS_BROWSER_KEY || '') : '',
+    mapId: process.env.GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID'
+  });
 });
 
 // ==========================================

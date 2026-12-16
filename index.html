@@ -7,9 +7,11 @@
   <title>活動探索｜海大活動報名系統</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="event-map.css">
   <script src="api-config.js" defer></script>
   <script src="auth-session.js" defer></script>
   <script src="account-nav.js" defer></script>
+  <script src="event-map.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -46,6 +48,15 @@
         <p class="sort-label">依活動時間・由近到遠</p>
       </div>
       <p id="result-count" class="result-count" role="status" aria-live="polite"></p>
+      <div class="map-view-controls" role="group" aria-label="活動檢視方式">
+        <button id="list-view" type="button" class="button button-outline button-small" aria-pressed="true">列表檢視</button>
+        <button id="map-view" type="button" class="button button-outline button-small" aria-pressed="false">地圖檢視</button>
+      </div>
+      <section id="event-map-panel" class="event-map-panel" aria-label="Google Maps 活動地圖" hidden>
+        <p id="event-map-status" class="event-map-status" role="status" aria-live="polite"></p>
+        <button id="event-map-retry" type="button" class="button button-outline button-small" hidden>重試地圖</button>
+        <div id="event-map" class="event-map-canvas" aria-label="活動地點地圖" hidden></div>
+      </section>
       <div id="event-grid" class="event-grid"></div>
       <div id="empty-state" class="empty-state" hidden><span aria-hidden="true">⌕</span><h3>找不到符合的活動</h3><p>試試其他關鍵字或分類，或清除篩選查看全部活動。</p></div>
       <div class="load-more"><button id="load-more" class="button button-outline" hidden>載入更多活動 <span aria-hidden="true">↓</span></button></div>

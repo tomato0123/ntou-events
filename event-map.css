@@ -1,0 +1,8 @@
+.map-view-controls { display: flex; gap: .5rem; margin: 1rem 0; flex-wrap: wrap; }
+.map-view-controls [aria-pressed="true"] { background: #15675e; color: white; }
+.event-map-panel { margin: 1rem 0; }
+.event-map-canvas { height: 460px; width: 100%; border: 1px solid #b8d3ce; border-radius: 12px; }
+.event-map-status { line-height: 1.7; }
+.map-event-choice { display: block; width: 100%; padding: .8rem; text-align: left; background: white; color: #123f3a; border: 1px solid #b8d3ce; cursor: pointer; }
+.map-event-choice:focus-visible, .map-view-controls button:focus-visible { outline: 3px solid #ad6412; outline-offset: 3px; }
+@media (max-width: 600px) { .event-map-canvas { height: 340px; } }

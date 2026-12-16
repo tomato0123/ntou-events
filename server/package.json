@@ -4,6 +4,8 @@
   "description": "NTOU Events Backend API",
   "main": "index.js",
   "scripts": {
+    "test:us13": "node --test tests/event-map.test.js",
+    "preview:us13": "node tests/us13-preview.js",
     "start": "node --env-file=.env index.js",
     "test": "node events-check.js && node --test tests/*.test.js",
     "test:us07": "node events-check.js",

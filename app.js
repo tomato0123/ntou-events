@@ -16,6 +16,24 @@ const emptyState = document.querySelector('#empty-state');
 const loadMore = document.querySelector('#load-more');
 const categoryFilters = document.querySelector('#category-filters');
 const categoryStatus = document.querySelector('#category-status');
+let mapVisible = false;
+const eventMap = window.NtouEventMap.create({
+  canvas: document.querySelector('#event-map'),
+  status: document.querySelector('#event-map-status'),
+  retry: document.querySelector('#event-map-retry'),
+  onSelect: showEvent,
+  formatTime: eventTime
+});
+
+function setMapView(visible) {
+  mapVisible = visible;
+  document.querySelector('#event-map-panel').hidden = !visible;
+  document.querySelector('#map-view').setAttribute('aria-pressed', String(visible));
+  document.querySelector('#list-view').setAttribute('aria-pressed', String(!visible));
+  render();
+}
+document.querySelector('#map-view').addEventListener('click', () => setMapView(true));
+document.querySelector('#list-view').addEventListener('click', () => setMapView(false));
 
 // ===== 時間格式（統一 Asia/Taipei）=====
 const dateFormat = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', weekday: 'short' });
@@ -138,6 +156,7 @@ async function fetchEvents() {
 
 // ===== 畫面渲染 =====
 function render() {
+  eventMap.update(state.events, { loading: state.loading, failed: state.failed, visible: mapVisible });
   emptyState.hidden = true;
   loadMore.hidden = true;
 
