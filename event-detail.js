@@ -42,6 +42,11 @@
   const regPeriodEl = document.querySelector('#event-reg-period');
   const capacityEl = document.querySelector('#event-capacity');
   const descEl = document.querySelector('#event-description');
+  const googleCalendarLink = document.querySelector('#google-calendar-link');
+  const calendarInstructions = document.querySelector('#calendar-instructions');
+  const calendarError = document.querySelector('#calendar-error');
+  const retryCalendar = document.querySelector('#retry-calendar');
+  retryCalendar.addEventListener('click', () => window.location.reload());
 
   const statusTextEl = document.querySelector('#event-status-text');
   const registerBtn = document.querySelector('#register-btn');
@@ -93,12 +98,17 @@
 
   function getEventStatus(event) {
     const now = Date.now();
+    const start = Date.parse(event.starts_at);
+    const end = Date.parse(event.ends_at);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+      return { text: '活動時間異常', open: false };
+    }
     const closeTime = event.registration_closes_at
       ? new Date(event.registration_closes_at).getTime()
       : new Date(event.starts_at).getTime();
 
-    if (now >= new Date(event.ends_at).getTime()) return { text: '已結束', open: false };
-    if (now >= new Date(event.starts_at).getTime()) return { text: '進行中', open: false };
+    if (now >= end) return { text: '已結束', open: false };
+    if (now >= start) return { text: '進行中', open: false };
     if (event.registration_opens_at && now < new Date(event.registration_opens_at).getTime()) {
       return { text: '尚未開放報名', open: false };
     }
@@ -123,6 +133,20 @@
     messageBox.textContent = text;
   }
 
+  function showGoogleCalendarLink(event) {
+    try {
+      const href = window.NtouCalendar.buildUrl(event);
+      if (!href) return;
+      googleCalendarLink.href = href;
+      googleCalendarLink.hidden = false;
+      calendarInstructions.textContent = window.NtouCalendar.instructions;
+      calendarInstructions.hidden = false;
+    } catch {
+      calendarError.textContent = '活動資料異常或暫時無法產生日曆連結，請重新載入。';
+      retryCalendar.hidden = false;
+    }
+  }
+
   function renderEvent(event, isMock = false) {
     const currentStatus = getEventStatus(event);
 
@@ -130,8 +154,10 @@
     posterTitleEl.textContent = event.title;
     titleEl.textContent = event.title;
     organizerEl.textContent = event.organizer || '國立臺灣海洋大學';
-    timeEl.textContent = formatRange(event.starts_at, event.ends_at);
-    locationEl.textContent = event.location;
+    const validDisplayTime = [event.starts_at, event.ends_at]
+      .every(value => typeof value === 'string' && Number.isFinite(Date.parse(value)));
+    timeEl.textContent = validDisplayTime ? formatRange(event.starts_at, event.ends_at) : '活動時間暫時無法顯示';
+    locationEl.textContent = event.location ?? '';
     showCategory(event.category);
 
     if (event.registration_opens_at && event.registration_closes_at) {
@@ -144,7 +170,8 @@
     if (capacityEl) capacityEl.textContent = capacity.text;
     const joinText = capacity.full ? '加入候補' : '報名活動';
 
-    descEl.textContent = event.description;
+    descEl.textContent = event.description ?? '';
+    showGoogleCalendarLink(event);
 
     statusTextEl.textContent = currentStatus.text;
     statusTextEl.className = `status-tag${currentStatus.open ? '' : ' closed'}`;

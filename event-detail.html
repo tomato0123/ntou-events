@@ -11,6 +11,7 @@
   <script src="api-config.js" defer></script>
   <script src="auth-session.js" defer></script>
   <script src="account-nav.js" defer></script>
+  <script src="calendar-link.js" defer></script>
   <script src="event-detail.js" defer></script>
 </head>
 <body>
@@ -90,6 +91,10 @@
         <div class="detail-desc-box">
           <p id="event-description">活動內容、參加方式及注意事項</p>
         </div>
+        <a id="google-calendar-link" class="button button-outline calendar-link" target="_blank" rel="noopener noreferrer" hidden>加入 Google Calendar</a>
+        <p id="calendar-instructions" class="calendar-message" hidden></p>
+        <p id="calendar-error" class="calendar-message" role="status"></p>
+        <button id="retry-calendar" type="button" class="button button-outline button-small" hidden>重新載入活動資料</button>
       </section>
 
       <section class="detail-bottom" aria-label="活動報名區">

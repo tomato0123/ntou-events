@@ -23,7 +23,10 @@ function node(tag, className, text) {
   element.textContent = text;
   return element;
 }
-function formatDate(value) { return dateTime.format(new Date(value)); }
+function formatDate(value) {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(time) ? dateTime.format(time) : '暫無有效時間';
+}
 function showState(title, description, canRetry = false) {
   stateBox.hidden = false;
   document.querySelector('#state-title').textContent = title;
@@ -44,7 +47,28 @@ async function request(url, options = {}) {
 function validRecord(record) {
   return Number.isSafeInteger(record.id) && ['registered', 'waitlisted', 'cancelled'].includes(record.status) &&
     record.event && typeof record.event.title === 'string' && typeof record.event.location === 'string' &&
-    [record.registered_at, record.event.starts_at, record.event.ends_at].every(value => typeof value === 'string' && Number.isFinite(Date.parse(value)));
+    typeof record.registered_at === 'string' && Number.isFinite(Date.parse(record.registered_at));
+}
+function addCalendarAction(card, record) {
+  if (record.status !== 'registered' || record.event.is_published !== true) return;
+  const calendar = node('div', 'registration-calendar', '');
+  try {
+    const href = window.NtouCalendar.buildUrl(record.event);
+    const link = node('a', 'button button-outline button-small calendar-link', '加入 Google Calendar');
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', '加入 Google Calendar：' + record.event.title);
+    calendar.append(link, node('p', 'calendar-message', window.NtouCalendar.instructions));
+  } catch {
+    const message = node('p', 'calendar-message', '活動資料異常或暫時無法產生日曆連結，請重新載入。');
+    message.setAttribute('role', 'status');
+    const reload = node('button', 'button button-outline button-small', '重新載入報名紀錄');
+    reload.type = 'button';
+    reload.addEventListener('click', load);
+    calendar.append(message, reload);
+  }
+  card.append(calendar);
 }
 function render() {
   if (!loaded) return;
@@ -52,7 +76,8 @@ function render() {
     (filter === 'present' && record.attendance_status === 'present'));
   grid.replaceChildren(...matches.map(record => {
     const event = record.event;
-    const started = Date.parse(event.starts_at) <= Date.now();
+    const start = Date.parse(event.starts_at);
+    const started = Number.isFinite(start) && start <= Date.now();
     const ended = Date.parse(event.ends_at) <= Date.now();
     const cancelled = record.status === 'cancelled';
     const waiting = record.status === 'waitlisted';
@@ -62,7 +87,8 @@ function render() {
     const card = node('article', 'event-card registration-card', '');
     const top = node('div', 'card-top', '');
     top.append(node('span', 'registration-badge ' + record.status, badge),
-      node('span', 'event-status closed', ended ? '活動已結束' : started ? '活動進行中' : '活動未開始'));
+      node('span', 'event-status closed', !Number.isFinite(start) ? '活動時間異常' :
+        ended ? '活動已結束' : started ? '活動進行中' : '活動未開始'));
     const meta = node('div', 'event-meta', '');
     meta.append(node('div', 'meta-row', `開始 · ${formatDate(event.starts_at)}`),
       node('div', 'meta-row', `結束 · ${formatDate(event.ends_at)}`), node('div', 'meta-row', `地點 · ${event.location}`));
@@ -71,8 +97,9 @@ function render() {
       meta.append(node('div', 'meta-row', '出席紀錄 · ' + (attendance[record.attendance_status] || '尚未登記')));
     }
     const bottom = node('div', 'card-bottom', '');
-    bottom.append(node('span', 'seats', cancelled ? '已保留取消紀錄' : started ? '活動開始後無法取消' : '活動開始前可取消'));
-    if (!cancelled && !started) {
+    bottom.append(node('span', 'seats', cancelled ? '已保留取消紀錄' : !Number.isFinite(start) ? '暫時無法確認可取消時間' :
+      started ? '活動開始後無法取消' : '活動開始前可取消'));
+    if (!cancelled && !started && Number.isFinite(start)) {
       const button = node('button', 'cancel-button', waiting ? '取消候補' : '取消報名');
       button.setAttribute('aria-label', `${button.textContent}：${event.title}`);
       button.addEventListener('click', () => {
@@ -86,6 +113,7 @@ function render() {
     }
     card.append(top, node('h3', '', event.title), meta,
       node('p', 'registration-date', `報名時間 · ${formatDate(record.registered_at)} · 紀錄 #${record.id}`), bottom);
+    addCalendarAction(card, record);
     return card;
   }));
   feedback.textContent = '共 ' + matches.length + ' 筆紀錄';

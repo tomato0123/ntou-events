@@ -21,7 +21,7 @@ tags: [軟體工程, API規格, NTOU]
 
 :::info
 - **Base URL**：`http://localhost:8000/api` （依實際部署環境調整）
-- **資料格式**：Request 與 Response 皆為 `application/json`，編碼統一為 `UTF-8`
+- **資料格式**：預設使用 `application/json` 與 UTF-8。公開行事曆成功時回傳 `text/calendar; charset=utf-8`。
 - **時間格式**：統一採用 ISO 8601 字串（帶時區，例如：`2026-11-20T09:00:00Z`），後端儲存為 `TIMESTAMPTZ`
 - **身分驗證**：需要身分驗證之 API，請於 Request Header 帶入 JWT Bearer Token：
   `Authorization: Bearer <your_jwt_token>`
@@ -51,6 +51,7 @@ tags: [軟體工程, API規格, NTOU]
 | **Users** | `PATCH` | `/api/users/me` | 更新當前登入者個人資料 | 登入者 (所有角色) |
 | **Events** | `GET` | `/api/events` | 取得所有活動列表 | 公開 (Public) |
 | **Events** | `GET` | `/api/events/{id}` | 取得單一活動詳細資訊 | 公開 (Public) |
+| **Events** | `GET` | `/api/calendar.ics` | 取得公開活動行事曆（US-12） | 公開 (Public) |
 | **Events** | `POST` | `/api/events` | 新增活動 | `admin` / `event_manager` |
 | **Events** | `PUT` | `/api/events/{id}` | 修改活動資訊 | `admin` / `event_manager` |
 | **Events** | `DELETE` | `/api/events/{id}` | 刪除活動 | `admin` / `event_manager` |
@@ -409,6 +410,13 @@ tags: [軟體工程, API規格, NTOU]
 
 ---
 
+#### 2.6 取得公開活動行事曆（US-12）
+
+- 方法與路徑為 `GET /api/calendar.ics`。公開讀取，不送 JWT 或查詢參數。
+- 成功回傳 HTTP 200、`text/calendar; charset=utf-8`、`Cache-Control: no-cache`。沒有公開活動時仍回傳零筆事件的 iCalendar 文件。
+- 服務或資料庫讀取失敗時回傳 HTTP 500 或 503，`Cache-Control: no-store`，JSON 為 `{"error":"取得公開行事曆失敗"}`。
+- 只匯出公開活動，保留單一活動 UID，日期以 UTC 表示。詳細欄位、文字序列化、快取及更新規則見 [US-12 SDD §2](us-12-sdd-revision.md#2-外部介面及-api-設計)。
+
 ### 3. 報名模組 (Registrations)
 
 #### 3.1 報名指定活動
@@ -452,7 +460,8 @@ tags: [軟體工程, API規格, NTOU]
 - **權限需求**：需帶 Bearer Token
 - **後端規則**：
   - 嚴格根據 Token 取得當前使用者編號，未登入者拒絕存取。
-  - 必須**同時包含 `registered` 與 `cancelled`** 兩種狀態。
+  - 回傳 `registered`、`cancelled` 及 `waitlisted` 紀錄。
+  - US-12 增補 `event.is_published`。只有本人的已公開且 `registered` 紀錄附上 `event.description`。
   - **排序規則**：預設依 `registered_at DESC`，若報名時間相同則依 `id DESC` 排序。
   - 無報名紀錄時回傳空陣列 `[]`（不可回傳 null 或 404）。
   - 因資料庫目前尚無 `cancelled_at` 欄位，取消紀錄仍依照 `registered_at` 排序。
@@ -471,7 +480,9 @@ tags: [軟體工程, API規格, NTOU]
         "title": "海大黑客松 2026",
         "location": "電資大樓 302",
         "starts_at": "2026-11-20T09:00:00Z",
-        "ends_at": "2026-11-20T18:00:00Z"
+        "ends_at": "2026-11-20T18:00:00Z",
+        "is_published": true,
+        "description": "校園程式設計交流活動"
       }
     },
     {
@@ -484,7 +495,8 @@ tags: [軟體工程, API規格, NTOU]
         "title": "海大黑客松 2026",
         "location": "電資大樓 302",
         "starts_at": "2026-11-20T09:00:00Z",
-        "ends_at": "2026-11-20T18:00:00Z"
+        "ends_at": "2026-11-20T18:00:00Z",
+        "is_published": true
       }
     }
   ]

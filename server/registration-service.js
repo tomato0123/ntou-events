@@ -366,11 +366,10 @@ async function getMyRegistrations(userId, customPool = null) {
       .flatMap(r => {
         const event = mockEvents.find(item => item.id === r.event_id);
         if (!event) return [];
-        const { title, location, starts_at, ends_at } = event;
         return [{
           ...registrationData({ ...r, waitlist_position: mockWaitlistPosition(mockRegistrations, r) }),
           attendance_status: visibleAttendanceStatus(r),
-          event: { title, location, starts_at, ends_at }
+          event: registrationEventData(event, r.status)
         }];
       });
     return { data: list };
@@ -393,7 +392,9 @@ async function getMyRegistrations(userId, customPool = null) {
        e.title,
        e.location,
        e.starts_at,
-       e.ends_at
+       e.ends_at,
+       e.is_published,
+       CASE WHEN e.is_published AND r.status = 'registered' THEN e.description END AS description
      FROM registrations AS r
      JOIN events AS e ON r.event_id = e.id
      WHERE r.user_id = $1
@@ -405,13 +406,17 @@ async function getMyRegistrations(userId, customPool = null) {
     data: result.rows.map(row => ({
       ...registrationData(row),
       attendance_status: visibleAttendanceStatus(row),
-      event: {
-        title: row.title,
-        location: row.location,
-        starts_at: row.starts_at,
-        ends_at: row.ends_at
-      }
+      event: registrationEventData(row, row.status)
     }))
+  };
+}
+
+function registrationEventData(event, status) {
+  const { title, location, starts_at, ends_at } = event;
+  const is_published = event.is_published === true;
+  return {
+    title, location, starts_at, ends_at, is_published,
+    ...(is_published && status === 'registered' && { description: event.description ?? '' })
   };
 }
 

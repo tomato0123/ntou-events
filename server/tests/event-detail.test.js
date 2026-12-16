@@ -122,13 +122,14 @@ test('HTTP：GET /api/events/:id 與靜態頁面回應驗證', async t => {
 });
 
 // 輔助函式：在記憶體沙箱中模擬執行 event.js，驗證 DOM 渲染與按鈕互動（不需開啟瀏覽器）
-async function runEventJsInDom({ search = '?id=101', token = '', fetchHandler }) {
+async function runEventJsInDom({ search = '?id=101', token = '', fetchHandler, calendarFailure = false }) {
   const elements = {};
   const ids = [
     'page-loading', 'page-error', 'page-error-text', 'event-detail-box',
     'poster-title', 'event-title', 'event-organizer', 'event-time',
     'event-location', 'event-category' ,'event-reg-period', 'event-capacity', 'event-description',
-    'event-status-text', 'register-btn', 'status-message-box'
+    'event-status-text', 'register-btn', 'status-message-box', 'google-calendar-link',
+    'calendar-instructions', 'calendar-error', 'retry-calendar'
   ];
 
   for (const id of ids) {
@@ -136,15 +137,16 @@ async function runEventJsInDom({ search = '?id=101', token = '', fetchHandler })
       id,
       textContent: '',
       className: '',
-      hidden: id === 'page-error' || id === 'event-detail-box',
+      hidden: ['page-error', 'event-detail-box', 'google-calendar-link', 'calendar-instructions', 'retry-calendar'].includes(id),
       disabled: false,
-      onclick: null
+      onclick: null,
+      addEventListener(type, listener) { if (type === 'click') this.onclick = listener; }
     };
   }
 
   const sandbox = {
     window: {
-      location: { search },
+      location: { search, reload: () => { elements['#retry-calendar'].reloaded = true; } },
       NtouConfig: { apiBase: 'http://127.0.0.1:8000/api' },
       NtouSession: { getToken: () => token }
     },
@@ -152,6 +154,7 @@ async function runEventJsInDom({ search = '?id=101', token = '', fetchHandler })
       title: '',
       querySelector: selector => elements[selector] || null
     },
+    URL,
     URLSearchParams,
     Intl,
     Date,
@@ -161,12 +164,64 @@ async function runEventJsInDom({ search = '?id=101', token = '', fetchHandler })
     fetch: fetchHandler
   };
 
-  const code = fs.readFileSync(path.join(root, 'event-detail.js'), 'utf8');
-  vm.runInNewContext(code, sandbox);
+  if (!calendarFailure) vm.runInNewContext(fs.readFileSync(path.join(root, 'calendar-link.js'), 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'event-detail.js'), 'utf8'), sandbox);
   // 等待非同步 init() 完成
   await new Promise(resolve => setTimeout(resolve, 20));
   return elements;
 }
+
+test('US-12 詳情頁只為公開活動提供 Google Calendar 連結', async () => {
+  const event = { ...sampleEvent, title: '海大 & 海洋', location: '教室, 202' };
+  const show = data => runEventJsInDom({
+    fetchHandler: async () => ({ ok: true, json: async () => data })
+  });
+
+  const link = (await show(event))['#google-calendar-link'];
+  assert.equal(link.hidden, false);
+  const url = new URL(link.href);
+  assert.equal(url.origin, 'https://calendar.google.com');
+  assert.equal(url.searchParams.get('action'), 'TEMPLATE');
+  assert.equal(url.searchParams.get('text'), event.title);
+  assert.equal(url.searchParams.get('location'), event.location);
+  assert.equal(url.searchParams.get('dates'), '20300520T100000Z/20300520T133000Z');
+  assert.equal(url.searchParams.get('stz'), 'Asia/Taipei');
+
+  const draft = (await show({ ...event, is_published: false }))['#google-calendar-link'];
+  assert.equal(draft.hidden, true);
+  assert.equal(draft.href, undefined);
+});
+
+test('US-12 詳情頁活動時間異常時保留畫面並提供重新載入', async () => {
+  for (const ends_at of [null, '2030-02-30T10:00:00Z', sampleEvent.starts_at]) {
+    const dom = await runEventJsInDom({
+      fetchHandler: async () => ({ ok: true, json: async () => ({ ...sampleEvent, ends_at }) })
+    });
+    assert.equal(dom['#event-detail-box'].hidden, false);
+    assert.equal(dom['#google-calendar-link'].hidden, true);
+    assert.match(dom['#calendar-error'].textContent, /無法產生/);
+    assert.equal(dom['#retry-calendar'].hidden, false);
+    dom['#retry-calendar'].onclick();
+    assert.equal(dom['#retry-calendar'].reloaded, true);
+  }
+});
+
+test('US-12 日曆模組載入失敗時仍可報名及候補', async () => {
+  const dom = await runEventJsInDom({
+    calendarFailure: true, token: 'test-token',
+    fetchHandler: async (url, options) => ({
+      ok: true,
+      json: async () => options?.method === 'POST'
+        ? { data: { status: 'waitlisted' } }
+        : { ...sampleEvent, capacity: 1, registered_count: 1 }
+    })
+  });
+  assert.equal(dom['#google-calendar-link'].hidden, true);
+  assert.match(dom['#calendar-error'].textContent, /無法產生/);
+  assert.equal(dom['#register-btn'].textContent, '加入候補');
+  await dom['#register-btn'].onclick();
+  assert.equal(dom['#register-btn'].textContent, '已加入候補');
+});
 
 for (const scenario of [
   {
