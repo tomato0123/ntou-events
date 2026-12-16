@@ -210,3 +210,16 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* US-09／NFR-07 異動通知 Email 寄送狀態 */
+.email-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.email-status .field-note[data-type="error"] {
+  color: #b42318;
+}

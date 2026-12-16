@@ -7,9 +7,10 @@ const API_BASE = window.NtouConfig?.apiBase || 'http://127.0.0.1:8000/api';
 const MANAGER_ROLES = ['admin', 'event_manager'];
 const ROLE_LABELS = { admin: '系統管理員', event_manager: '活動管理者', user: '一般使用者' };
 const TIME_FIELDS = ['registration_opens_at', 'registration_closes_at', 'starts_at', 'ends_at'];
+const MAX_CAPACITY = 100000; // 與後端 event-service.js 相同
 const TEXT_FIELDS = [
   { name: 'title', label: '活動名稱', max: 100 },
-  { name: 'description', label: '活動說明' },
+  { name: 'description', label: '活動說明', max: 2000 },
   { name: 'location', label: '活動地點', max: 200 }
 ];
 const TIME_LABELS = {
@@ -24,6 +25,7 @@ const loginPanel = $('#login-panel');
 const editorPanel = $('#editor-panel');
 const form = $('#event-form');
 const picker = $('#event-picker');
+const categorySelect = form.elements.category;
 const submitButton = $('#submit-button');
 
 // 目前編輯中的活動編號；null 代表建立新活動
@@ -87,6 +89,7 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const error = new Error(body?.error || `操作失敗（HTTP ${response.status}）`);
     error.status = response.status;
+    error.fields = body?.fields;
     throw error;
   }
   return body;
@@ -140,7 +143,7 @@ async function refreshOptions() {
   const status = $('#picker-status');
   setStatus(status, '', '載入活動清單中…');
   try {
-    const result = await api('/events');
+    const result = await api('/manage/events');
     const options = (result.data || []).map(item => {
       const option = document.createElement('option');
       option.value = String(item.id);
@@ -157,6 +160,15 @@ async function refreshOptions() {
 
 // 進入頁面時載入清單；網址帶 ?id= 則直接進入編輯模式
 async function loadEventOptions() {
+  try {
+    const { data } = await api('/categories');
+    const selected = categorySelect.value;
+    categorySelect.replaceChildren(categorySelect.options[0], ...data.map(({ value, label }) => new Option(label, value)));
+    categorySelect.value = selected;
+    categorySelect.disabled = false;
+  } catch (error) {
+    setError('category', `無法載入活動分類：${error.message}`);
+  }
   await refreshOptions();
   const id = Number(new URLSearchParams(location.search).get('id'));
   if (Number.isInteger(id) && id > 0) await loadEvent(id);
@@ -170,7 +182,7 @@ picker.addEventListener('change', () => {
 async function loadEvent(id) {
   setStatus($('#form-status'), 'loading', '載入活動資料中…');
   try {
-    const item = await api(`/events/${id}`);
+    const item = await api(`/manage/events/${id}`);
     fillForm(item);
     setEditing(item.id);
     setStatus($('#form-status'), '', '');
@@ -182,8 +194,11 @@ async function loadEvent(id) {
 function fillForm(item) {
   clearErrors();
   for (const { name } of TEXT_FIELDS) form.elements[name].value = item[name] || '';
+  categorySelect.value = item.category;
   for (const name of TIME_FIELDS) form.elements[name].value = isoToLocalInput(item[name]);
   form.elements.is_published.checked = item.is_published === true;
+  // US-11：null 表示不限名額
+  form.elements.capacity.value = item.capacity == null ? '' : String(item.capacity);
 }
 
 function setEditing(id) {
@@ -195,7 +210,55 @@ function setEditing(id) {
   const url = new URL(location.href);
   id ? url.searchParams.set('id', id) : url.searchParams.delete('id');
   try { history.replaceState(null, '', url); } catch { /* file:// 可能不支援 */ }
+  loadEmailStatus(id);
 }
+
+/* ---------- US-09／NFR-07：異動通知 Email 寄送狀態 ---------- */
+const emailPanel = $('#email-status-panel');
+const emailStatus = $('#email-status');
+const emailRetry = $('#email-retry');
+let emailGeneration = 0;
+
+function renderEmailStatus(data) {
+  const total = data.pending + data.sent + data.failed;
+  emailPanel.hidden = total === 0;
+  emailRetry.hidden = data.failed === 0;
+  const parts = [`已寄出 ${data.sent} 封`];
+  if (data.pending) parts.push(`等待寄送或自動重試中 ${data.pending} 封`);
+  if (data.failed) {
+    const who = data.failures.map(item => `${item.user_name || '（未填姓名）'}：${item.last_error || '寄送失敗'}`);
+    parts.push(`寄送失敗 ${data.failed} 封（${who.join('；')}）`);
+  }
+  setStatus(emailStatus, data.failed ? 'error' : '', `異動通知 Email：${parts.join('，')}。`);
+}
+
+async function loadEmailStatus(id) {
+  const current = ++emailGeneration;
+  if (!id) {
+    emailPanel.hidden = true;
+    return;
+  }
+  try {
+    const result = await api(`/manage/events/${id}/notification-emails`);
+    if (current === emailGeneration) renderEmailStatus(result.data);
+  } catch {
+    // 狀態只是輔助資訊，查詢失敗不影響編輯
+    if (current === emailGeneration) emailPanel.hidden = true;
+  }
+}
+
+emailRetry.addEventListener('click', async () => {
+  if (!editingId) return;
+  emailRetry.disabled = true;
+  try {
+    const result = await api(`/manage/events/${editingId}/notification-emails/retry`, { method: 'POST' });
+    renderEmailStatus(result.data.status);
+  } catch (error) {
+    setStatus(emailStatus, 'error', `重新寄送失敗：${error.message}`);
+  } finally {
+    emailRetry.disabled = false;
+  }
+});
 
 function startCreate() {
   form.reset();
@@ -231,6 +294,7 @@ function validate() {
     if (!value) add(name, `請填寫${label}。`);
     else if (max && value.length > max) add(name, `${label}不可超過 ${max} 字。`);
   }
+  if (!categorySelect.value) add('category', categorySelect.disabled ? '無法載入活動分類，請重新整理後再試。' : '請選擇活動分類。');
   const times = {};
   for (const name of TIME_FIELDS) {
     const value = form.elements[name].value;
@@ -242,6 +306,13 @@ function validate() {
   if (closes && starts && closes > starts) add('registration_closes_at', '報名截止時間不可晚於活動開始時間。');
   if (starts && ends && ends <= starts) add('ends_at', '活動結束時間必須晚於活動開始時間。');
 
+  // US-11 名額上限：留空＝不限；否則為 1–100000 的整數
+  const capacityInput = form.elements.capacity;
+  const capacity = capacityInput.value.trim();
+  if (capacityInput.validity.badInput || (capacity && (!/^\d+$/.test(capacity) || Number(capacity) < 1 || Number(capacity) > MAX_CAPACITY))) {
+    add('capacity', `名額上限須為 1 到 ${MAX_CAPACITY} 的整數；不限名額請留空。`);
+  }
+
   errors.forEach(({ name, message }) => setError(name, message));
   return errors;
 }
@@ -249,8 +320,11 @@ function validate() {
 function collectPayload() {
   const payload = {};
   for (const { name } of TEXT_FIELDS) payload[name] = form.elements[name].value.trim();
+  payload.category = categorySelect.value;
   for (const name of TIME_FIELDS) payload[name] = localInputToIso(form.elements[name].value);
   payload.is_published = form.elements.is_published.checked;
+  const capacity = form.elements.capacity.value.trim();
+  payload.capacity = capacity === '' ? null : Number(capacity);
   return payload;
 }
 
@@ -277,19 +351,26 @@ form.addEventListener('submit', async event => {
     fillForm(saved);
     setEditing(saved.id);
     await refreshOptions();
-    // US-09：修改了名稱、時間或地點時，後端會通知已報名者並回傳人數
+    // US-09：修改了名稱、時間或地點時，後端會通知正式與候補報名者並回傳人數與 Email 寄送結果
+    const email = saved.email;
+    const emailText = !email ? ''
+      : email.error ? `Email 暫時無法寄送，系統會自動重試。`
+      : `Email 已寄出 ${email.sent} 封${email.retrying ? `，${email.retrying} 封寄送失敗、系統會自動重試` : ''}。`;
     const notified = isEdit && saved.changed_fields?.length
       ? (saved.notified_count > 0
-        ? `已發送站內通知給 ${saved.notified_count} 位報名者。`
-        : '目前沒有有效報名者，未發送通知。')
+        ? `已發送站內通知給 ${saved.notified_count} 位報名者；${emailText}`
+        : '目前沒有報名者，未發送通知。')
       : '';
-    setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}。${notified}`);
+    setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}，名額${saved.capacity == null ? '不限' : ` ${saved.capacity} 人`}。${notified}`);
   } catch (error) {
     if (error.status === 401) {
       saveAuth(null);
       showView();
       setStatus($('#login-status'), 'error', '登入已失效，請重新登入後再送出。');
       return;
+    }
+    for (const [name, message] of Object.entries(error.fields || {})) {
+      if (document.getElementById(`${name}-error`)) setError(name, message);
     }
     setStatus(status, 'error', `${isEdit ? '修改' : '建立'}失敗：${error.message}`);
   } finally {

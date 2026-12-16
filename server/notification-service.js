@@ -1,8 +1,12 @@
-// US-09 站內通知：活動異動時通知已報名者（SRD AFR-01）
-// - 通知在修改活動的同一個資料庫交易內寫入：活動修改成功就一定有通知，修改失敗就不會留下通知。
-// - 只通知目前有效報名（status = 'registered'）的使用者；已取消報名者不通知。
+// US-09 活動異動通知：站內通知＋Email（SRD AFR-01、NFR-07）
+// - 站內通知與 Email 待寄紀錄在修改活動的同一個資料庫交易內寫入：
+//   活動修改成功就一定有通知與待寄信件，修改失敗就都不會留下。
+// - 通知正式報名（registered）與候補（waitlisted）者；已取消報名者不通知。
+// - Email 在交易提交後才寄出；寄送失敗不影響已保存的修改，改以退避時間自動重試，
+//   超過上限標為 failed，活動負責人可查看錯誤狀態並手動重試（NFR-07）。
 // - 使用者只能讀取、標記自己的通知。
 const { Pool } = require('pg');
+const { createMailer } = require('./mail-adapter');
 
 const pool = new Pool({
   connectionTimeoutMillis: 5000
@@ -10,6 +14,23 @@ const pool = new Pool({
 
 // 記憶體儲存庫（測試環境或 USE_MOCK_DB=true 時使用）
 const mockNotifications = [];
+const mockNotificationEmails = [];
+
+// Email 重試：第 n 次失敗後等待 RETRY_DELAYS_MINUTES[n-1] 分鐘；達 MAX_EMAIL_ATTEMPTS 次仍失敗即標為 failed
+const MAX_EMAIL_ATTEMPTS = 5;
+const RETRY_DELAYS_MINUTES = [1, 5, 15, 60];
+// 認領信件時先把下次嘗試時間往後推（租約）；伺服器中途停止時，租約到期後會再被撿起重寄
+const CLAIM_LEASE_MINUTES = 5;
+const EMAIL_BATCH_SIZE = 100;
+
+let mailer = null;
+function getMailer() {
+  return mailer || (mailer = createMailer(process.env));
+}
+// 測試用：替換寄信函式；傳 null 恢復預設
+function setMailer(fn) {
+  mailer = fn;
+}
 
 // 會觸發通知的欄位：已報名者最需要知道的核心資訊（AFR-01：時間、地點等）
 const NOTIFY_FIELDS = [
@@ -81,41 +102,307 @@ function buildEventUpdateNotice(before, changes) {
   };
 }
 
+// 會收到異動通知的報名狀態
+const NOTIFY_STATUSES = ['registered', 'waitlisted'];
+
 /**
- * 在呼叫端的交易內，為活動的每位有效報名者新增一則通知。
+ * 在呼叫端的交易內，為活動的每位正式與候補報名者新增一則站內通知，並排入一封待寄 Email。
  * @param {{query: Function}} client 已 BEGIN 的資料庫連線
  * @returns {Promise<number>} 通知人數
  */
 async function notifyRegistrants(client, eventId, notice) {
   const result = await client.query(
-    `INSERT INTO notifications (user_id, event_id, type, title, message)
-     SELECT DISTINCT r.user_id, r.event_id, $2, $3, $4
-     FROM registrations AS r
-     WHERE r.event_id = $1 AND r.status = 'registered'
-     RETURNING user_id`,
+    `WITH inserted AS (
+       INSERT INTO notifications (user_id, event_id, type, title, message)
+       SELECT DISTINCT r.user_id, r.event_id, $2, $3, $4
+       FROM registrations AS r
+       WHERE r.event_id = $1 AND r.status IN ('registered', 'waitlisted')
+       RETURNING id
+     )
+     INSERT INTO notification_emails (notification_id)
+     SELECT id FROM inserted
+     RETURNING notification_id`,
     [eventId, notice.type, notice.title, notice.message]
   );
   return result.rowCount ?? result.rows.length;
 }
+
+const nextId = list => list.reduce((max, item) => Math.max(max, item.id), 0) + 1;
 
 /**
  * 記憶體版本：供 USE_MOCK_DB 測試使用。registrations 由呼叫端傳入，避免模組循環相依。
  */
 function notifyRegistrantsMock(registrations, eventId, notice) {
   const userIds = [...new Set(registrations
-    .filter(item => item.event_id === eventId && item.status === 'registered')
+    .filter(item => item.event_id === eventId && NOTIFY_STATUSES.includes(item.status))
     .map(item => item.user_id))];
+  const now = new Date().toISOString();
   for (const userId of userIds) {
-    mockNotifications.push({
-      id: mockNotifications.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+    const notification = {
+      id: nextId(mockNotifications),
       user_id: userId,
       event_id: eventId,
       ...notice,
-      created_at: new Date().toISOString(),
+      created_at: now,
       read_at: null
+    };
+    mockNotifications.push(notification);
+    mockNotificationEmails.push({
+      id: nextId(mockNotificationEmails),
+      notification_id: notification.id,
+      status: 'pending',
+      attempts: 0,
+      last_error: null,
+      next_attempt_at: now,
+      sent_at: null,
+      created_at: now
     });
   }
   return userIds.length;
+}
+
+// ==========================================
+// Email 寄送與重試（AFR-01、NFR-07）
+// ==========================================
+
+function appUrl() {
+  return (process.env.PUBLIC_APP_URL || `http://127.0.0.1:${process.env.PORT || 8000}`).replace(/\/+$/, '');
+}
+
+function buildEmail(item) {
+  return {
+    to: item.email,
+    subject: `【海大活動報名系統】${item.title}`,
+    text: [
+      `${item.name || ''} 您好：`,
+      item.message,
+      '',
+      '詳細內容請登入系統查看「我的通知」：',
+      `${appUrl()}/notifications.html`
+    ].join('\n')
+  };
+}
+
+function retryDelayMinutes(attempts) {
+  return RETRY_DELAYS_MINUTES[Math.min(attempts, RETRY_DELAYS_MINUTES.length) - 1];
+}
+
+function errorText(error) {
+  return String(error?.message || error || '寄送失敗').slice(0, 500);
+}
+
+// 逐封寄送並回報結果；任何一封失敗都不會中斷其他信件
+async function sendClaimed(claimed, onSent, onFailed) {
+  const summary = { attempted: claimed.length, sent: 0, retrying: 0, failed: 0 };
+  for (const item of claimed) {
+    const startedAt = Date.now();
+    try {
+      await getMailer()(buildEmail(item));
+    } catch (error) {
+      const final = item.attempts >= MAX_EMAIL_ATTEMPTS;
+      console.error(`異動通知 Email 寄送失敗（通知編號 ${item.notification_id}，第 ${item.attempts} 次，`
+        + `耗時 ${Date.now() - startedAt} ms）：`, errorText(error));
+      try {
+        await onFailed(item, error, final);
+      } catch (recordError) {
+        // 記錄失敗也不丟出：租約到期後會自動重新嘗試
+        console.error('記錄 Email 寄送失敗時發生錯誤：', recordError.message);
+      }
+      summary[final ? 'failed' : 'retrying'] += 1;
+      continue;
+    }
+    try {
+      await onSent(item);
+    } catch (recordError) {
+      // 信已寄出但狀態未寫入：租約到期後可能重寄一次，寧可重複也不漏寄
+      console.error('記錄 Email 已寄出時發生錯誤：', recordError.message);
+    }
+    summary.sent += 1;
+  }
+  return summary;
+}
+
+/**
+ * 寄出到期的待寄 Email（可只處理單一活動）。不會丟出錯誤：
+ * 資料庫或寄信發生問題時只記錄，回傳本次結果，未寄出的信件稍後由重試排程處理。
+ * @returns {Promise<{attempted:number,sent:number,retrying:number,failed:number,error?:string}>}
+ */
+async function deliverPendingEmails(customPool = null, { eventId = null, limit = EMAIL_BATCH_SIZE } = {}) {
+  const activePool = customPool || pool;
+  try {
+    if (isMock(activePool)) return await deliverPendingEmailsMock(eventId, limit);
+
+    // 以 SKIP LOCKED 認領信件，多個重試排程同時執行也不會重複寄送
+    const claimed = await activePool.query(
+      `WITH due AS (
+         SELECT e.id
+         FROM notification_emails AS e
+         JOIN notifications AS n ON n.id = e.notification_id
+         WHERE e.status = 'pending' AND e.next_attempt_at <= NOW()
+           AND ($2::int IS NULL OR n.event_id = $2)
+         ORDER BY e.next_attempt_at, e.id
+         LIMIT $1
+         FOR UPDATE OF e SKIP LOCKED
+       )
+       UPDATE notification_emails AS e
+       SET attempts = e.attempts + 1,
+           next_attempt_at = NOW() + make_interval(mins => $3)
+       FROM due, notifications AS n, users AS u
+       WHERE e.id = due.id AND n.id = e.notification_id AND u.id = n.user_id
+       RETURNING e.id, e.notification_id, e.attempts, u.email, u.name, n.title, n.message`,
+      [limit, eventId, CLAIM_LEASE_MINUTES]
+    );
+
+    return await sendClaimed(
+      claimed.rows,
+      item => activePool.query(
+        `UPDATE notification_emails
+         SET status = 'sent', sent_at = NOW(), last_error = NULL
+         WHERE id = $1`,
+        [item.id]
+      ),
+      (item, error, final) => activePool.query(
+        `UPDATE notification_emails
+         SET status = $2, last_error = $3,
+             next_attempt_at = NOW() + make_interval(mins => $4)
+         WHERE id = $1`,
+        [item.id, final ? 'failed' : 'pending', errorText(error), final ? 0 : retryDelayMinutes(item.attempts)]
+      )
+    );
+  } catch (error) {
+    console.error('處理待寄 Email 失敗：', error.message);
+    return { attempted: 0, sent: 0, retrying: 0, failed: 0, error: '暫時無法寄送 Email，系統會稍後重試' };
+  }
+}
+
+async function deliverPendingEmailsMock(eventId, limit) {
+  const { mockUsers } = require('./registration-service');
+  const now = Date.now();
+  const claimed = [];
+  for (const email of mockNotificationEmails) {
+    if (claimed.length >= limit) break;
+    const notification = mockNotifications.find(n => n.id === email.notification_id);
+    if (!notification || email.status !== 'pending' || Date.parse(email.next_attempt_at) > now) continue;
+    if (eventId !== null && notification.event_id !== eventId) continue;
+    email.attempts += 1;
+    email.next_attempt_at = new Date(now + CLAIM_LEASE_MINUTES * 60000).toISOString();
+    const user = mockUsers.find(u => u.id === notification.user_id);
+    claimed.push({
+      row: email, id: email.id, notification_id: email.notification_id, attempts: email.attempts,
+      email: user?.email, name: user?.name, title: notification.title, message: notification.message
+    });
+  }
+  return sendClaimed(
+    claimed,
+    item => Object.assign(item.row, { status: 'sent', sent_at: new Date().toISOString(), last_error: null }),
+    (item, error, final) => Object.assign(item.row, {
+      status: final ? 'failed' : 'pending',
+      last_error: errorText(error),
+      next_attempt_at: new Date(Date.now() + (final ? 0 : retryDelayMinutes(item.attempts)) * 60000).toISOString()
+    })
+  );
+}
+
+/**
+ * 活動的異動通知 Email 狀態（供活動負責人查看；權限由呼叫端檢查）。
+ * 失敗清單只列出姓名、嘗試次數與錯誤原因，不回傳 Email 位址。
+ */
+async function getEventEmailStatus(eventId, customPool = null) {
+  const safeEventId = positiveInteger(eventId, '活動編號');
+  const activePool = customPool || pool;
+
+  if (isMock(activePool)) {
+    const { mockUsers } = require('./registration-service');
+    const rows = mockNotificationEmails
+      .map(email => ({ email, notification: mockNotifications.find(n => n.id === email.notification_id) }))
+      .filter(({ notification }) => notification?.event_id === safeEventId);
+    const count = status => rows.filter(({ email }) => email.status === status).length;
+    return {
+      pending: count('pending'),
+      sent: count('sent'),
+      failed: count('failed'),
+      failures: rows.filter(({ email }) => email.status === 'failed').map(({ email, notification }) => ({
+        id: email.id,
+        user_name: mockUsers.find(u => u.id === notification.user_id)?.name || null,
+        attempts: email.attempts,
+        last_error: email.last_error
+      }))
+    };
+  }
+
+  const [counts, failures] = await Promise.all([
+    activePool.query(
+      `SELECT e.status, COUNT(*)::int AS count
+       FROM notification_emails AS e
+       JOIN notifications AS n ON n.id = e.notification_id
+       WHERE n.event_id = $1
+       GROUP BY e.status`,
+      [safeEventId]
+    ),
+    activePool.query(
+      `SELECT e.id, u.name AS user_name, e.attempts, e.last_error
+       FROM notification_emails AS e
+       JOIN notifications AS n ON n.id = e.notification_id
+       JOIN users AS u ON u.id = n.user_id
+       WHERE n.event_id = $1 AND e.status = 'failed'
+       ORDER BY e.id
+       LIMIT 100`,
+      [safeEventId]
+    )
+  ]);
+  const byStatus = Object.fromEntries(counts.rows.map(row => [row.status, row.count]));
+  return {
+    pending: byStatus.pending || 0,
+    sent: byStatus.sent || 0,
+    failed: byStatus.failed || 0,
+    failures: failures.rows
+  };
+}
+
+/**
+ * 手動重試：把活動中已標為 failed 的信件重新排入並立即寄送（權限由呼叫端檢查）。
+ */
+async function retryFailedEmails(eventId, customPool = null) {
+  const safeEventId = positiveInteger(eventId, '活動編號');
+  const activePool = customPool || pool;
+  let requeued;
+
+  if (isMock(activePool)) {
+    const ids = new Set(mockNotifications.filter(n => n.event_id === safeEventId).map(n => n.id));
+    const failed = mockNotificationEmails.filter(e => e.status === 'failed' && ids.has(e.notification_id));
+    failed.forEach(e => Object.assign(e, { status: 'pending', attempts: 0, next_attempt_at: new Date().toISOString() }));
+    requeued = failed.length;
+  } else {
+    const result = await activePool.query(
+      `UPDATE notification_emails AS e
+       SET status = 'pending', attempts = 0, next_attempt_at = NOW()
+       FROM notifications AS n
+       WHERE n.id = e.notification_id AND n.event_id = $1 AND e.status = 'failed'`,
+      [safeEventId]
+    );
+    requeued = result.rowCount;
+  }
+
+  const delivery = requeued > 0 ? await deliverPendingEmails(activePool, { eventId: safeEventId }) : null;
+  return { requeued, delivery, status: await getEventEmailStatus(safeEventId, activePool) };
+}
+
+/**
+ * 背景重試排程：定期寄出到期的待寄信件。回傳停止函式。
+ */
+function startEmailRetryWorker({ intervalMs = 60000, customPool = null } = {}) {
+  let running = false;
+  const timer = setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      await deliverPendingEmails(customPool);
+    } finally {
+      running = false;
+    }
+  }, intervalMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 function toNotification(row) {
@@ -220,5 +507,12 @@ module.exports = {
   listMyNotifications,
   markNotificationRead,
   markAllNotificationsRead,
-  mockNotifications
+  deliverPendingEmails,
+  getEventEmailStatus,
+  retryFailedEmails,
+  startEmailRetryWorker,
+  setMailer,
+  MAX_EMAIL_ATTEMPTS,
+  mockNotifications,
+  mockNotificationEmails
 };
