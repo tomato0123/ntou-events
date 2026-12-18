@@ -1,4 +1,10 @@
 const { Pool, Client } = require('pg');
+const {
+  planEventNotice,
+  notifyRegistrants,
+  notifyRegistrantsMock,
+  deliverPendingEmails
+} = require('./notification-service');
 
 const pool = new Pool({
   connectionTimeoutMillis: 5000
@@ -315,6 +321,10 @@ async function createEvent(data, currentUser, customPool = null) {
 /**
  * 修改活動資訊 (UI-05，API 2.4 PUT /api/events/{id})
  * 欄位同新增活動，整筆覆寫可編輯欄位。
+ * US-09（AFR-01）：已公開活動的名稱、時間或地點有異動，或活動由公開改為未公開（下架）時，
+ * 在同一交易內通知正式與候補報名者；規則見 notification-service.js 的 planEventNotice。
+ * 回傳的活動另含 changed_fields（有變更的核心欄位）、notification_type（發送的通知類型，未發送為 null）、
+ * notified_count（通知人數）與 email（交易提交後的寄送結果，未發送為 null）。
  */
 async function updateEvent(id, data, currentUser, customPool = null) {
   checkPermission(currentUser, '修改');
@@ -346,10 +356,22 @@ async function updateEvent(id, data, currentUser, customPool = null) {
     const { mockRegistrations, mockUsers } = require('./registration-service');
     const registered = mockRegistrations.filter(r => r.event_id === target.id && r.status === 'registered').length;
     if (validated.capacity !== null && validated.capacity < registered) throw capacityTooSmall(registered);
+    const before = { ...target };
     Object.assign(target, validated);
+    // US-09：先通知異動（對象為修改當下的正式與候補報名者），再遞補候補者；
+    // 因本次修改而遞補的人，另會收到 US-11 的遞補通知信
+    const { changes, notice } = planEventNotice(before, target);
+    const notifiedCount = notice ? notifyRegistrantsMock(mockRegistrations, target.id, notice) : 0;
     // 名額增加（或改為不限）時依序遞補候補者
     await waitlist.notifyPromotions(waitlist.promoteMockWaitlisted(target, mockRegistrations, mockUsers));
-    return { ...target };
+    const email = notifiedCount > 0 ? await deliverPendingEmails(activePool, { eventId: target.id }) : null;
+    return {
+      ...target,
+      changed_fields: changes.map(c => c.field),
+      notification_type: notice?.type ?? null,
+      notified_count: notifiedCount,
+      email
+    };
   }
 
   let tx;
@@ -358,14 +380,17 @@ async function updateEvent(id, data, currentUser, customPool = null) {
   try {
     tx = await beginTransaction(activePool);
     const { client } = tx;
-    // 鎖定活動列：與報名、取消、遞補依序進行，名額判斷才不會被併發操作打亂
+    // 鎖定活動列並讀出修改前的資料：與報名、取消、遞補依序進行，名額判斷才不會被併發操作打亂；
+    // 也確保「修改前已報名的人」一定收到異動通知（US-09）
     const existing = await client.query(
-      'SELECT id, manager_id FROM events WHERE id = $1 FOR UPDATE',
+      `SELECT id, manager_id, title, location, starts_at, ends_at, is_published
+       FROM events WHERE id = $1 FOR UPDATE`,
       [id]
     );
     if (existing.rows.length === 0) throw notFound();
+    const before = existing.rows[0];
     // 負責人欄位不允許經由此 API 變更
-    checkOwnership(existing.rows[0], currentUser);
+    checkOwnership(before, currentUser);
 
     if (validated.capacity !== null) {
       const { registered } = (await client.query(
@@ -398,9 +423,21 @@ async function updateEvent(id, data, currentUser, customPool = null) {
       ]
     );
     if (result.rows.length === 0) throw notFound();
+    const after = result.rows[0];
+
+    // US-09：依公開狀態與核心欄位決定是否通知正式與候補報名者（站內通知＋Email 待寄佇列）；
+    // 寫入失敗會連同活動修改一起復原。須在遞補之前執行，通知對象才是修改當下的名單。
+    const { changes, notice } = planEventNotice(before, after);
+    const notifiedCount = notice ? await notifyRegistrants(client, id, notice) : 0;
+
     promotions = await waitlist.promoteWaitlisted(client, id);
     await tx.commit();
-    updated = toEvent(result.rows[0]);
+    updated = {
+      ...toEvent(after),
+      changed_fields: changes.map(c => c.field),
+      notification_type: notice?.type ?? null,
+      notified_count: notifiedCount
+    };
   } catch (dbError) {
     if (tx) await tx.rollback().catch(() => {});
     if (dbError.statusCode) throw dbError;
@@ -409,6 +446,10 @@ async function updateEvent(id, data, currentUser, customPool = null) {
     tx?.release();
   }
   await waitlist.notifyPromotions(promotions);
+  // US-09／NFR-07：交易提交後才寄 Email；寄送失敗只記錄並排入重試，不影響已保存的修改
+  updated.email = updated.notified_count > 0
+    ? await deliverPendingEmails(activePool, { eventId: id })
+    : null;
   return updated;
 }
 

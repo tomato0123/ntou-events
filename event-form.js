@@ -210,7 +210,58 @@ function setEditing(id) {
   const url = new URL(location.href);
   id ? url.searchParams.set('id', id) : url.searchParams.delete('id');
   try { history.replaceState(null, '', url); } catch { /* file:// 可能不支援 */ }
+  loadEmailStatus(id);
 }
+
+/* ---------- US-09／NFR-07：異動通知 Email 寄送狀態 ---------- */
+const emailPanel = $('#email-status-panel');
+const emailStatus = $('#email-status');
+const emailRetry = $('#email-retry');
+let emailGeneration = 0;
+
+function renderEmailStatus(data) {
+  const logged = data.logged || 0;
+  const total = data.pending + data.sent + logged + data.failed;
+  emailPanel.hidden = total === 0;
+  emailRetry.hidden = data.failed === 0;
+  const parts = [`已寄出 ${data.sent} 封`];
+  // 開發模式（MAIL_TRANSPORT=console）只印在後端主控台，不可當成已寄出
+  if (logged) parts.push(`開發模式僅印在主控台、未實際寄出 ${logged} 封`);
+  if (data.pending) parts.push(`等待寄送或自動重試中 ${data.pending} 封`);
+  if (data.failed) {
+    const who = data.failures.map(item => `${item.user_name || '（未填姓名）'}：${item.last_error || '寄送失敗'}`);
+    parts.push(`寄送失敗 ${data.failed} 封（${who.join('；')}）`);
+  }
+  setStatus(emailStatus, data.failed ? 'error' : '', `異動通知 Email：${parts.join('，')}。`);
+}
+
+async function loadEmailStatus(id) {
+  const current = ++emailGeneration;
+  if (!id) {
+    emailPanel.hidden = true;
+    return;
+  }
+  try {
+    const result = await api(`/manage/events/${id}/notification-emails`);
+    if (current === emailGeneration) renderEmailStatus(result.data);
+  } catch {
+    // 狀態只是輔助資訊，查詢失敗不影響編輯
+    if (current === emailGeneration) emailPanel.hidden = true;
+  }
+}
+
+emailRetry.addEventListener('click', async () => {
+  if (!editingId) return;
+  emailRetry.disabled = true;
+  try {
+    const result = await api(`/manage/events/${editingId}/notification-emails/retry`, { method: 'POST' });
+    renderEmailStatus(result.data.status);
+  } catch (error) {
+    setStatus(emailStatus, 'error', `重新寄送失敗：${error.message}`);
+  } finally {
+    emailRetry.disabled = false;
+  }
+});
 
 function startCreate() {
   form.reset();
@@ -303,7 +354,24 @@ form.addEventListener('submit', async event => {
     fillForm(saved);
     setEditing(saved.id);
     await refreshOptions();
-    setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}，名額${saved.capacity == null ? '不限' : ` ${saved.capacity} 人`}。`);
+    // US-09（AFR-01）：已公開活動的核心資訊異動或下架時，後端會通知正式與候補報名者，
+    // 並回傳通知類型、人數與 Email 寄送結果
+    const email = saved.email;
+    const emailParts = !email ? []
+      : email.error ? ['Email 暫時無法寄送，系統會自動重試']
+      : [
+        `Email 已寄出 ${email.sent} 封`,
+        ...(email.logged ? [`開發模式僅印在主控台、未實際寄出 ${email.logged} 封`] : []),
+        ...(email.retrying ? [`${email.retrying} 封寄送失敗、系統會自動重試`] : []),
+        ...(email.failed ? [`${email.failed} 封已達重試上限`] : [])
+      ];
+    const kind = saved.notification_type === 'event_unpublished' ? '活動下架通知' : '活動異動通知';
+    const notified = isEdit && saved.notification_type
+      ? (saved.notified_count > 0
+        ? `已發送${kind}給 ${saved.notified_count} 位報名者（站內通知）；${emailParts.join('，')}。`
+        : `目前沒有報名者，未發送${kind}。`)
+      : '';
+    setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}，名額${saved.capacity == null ? '不限' : ` ${saved.capacity} 人`}。${notified}`);
   } catch (error) {
     if (error.status === 401) {
       saveAuth(null);

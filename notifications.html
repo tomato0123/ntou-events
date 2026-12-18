@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="查看你報名活動的異動通知。">
+  <title>我的通知｜海大活動報名系統</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="notifications.css">
+  <script src="api-config.js" defer></script>
+  <script src="auth-session.js" defer></script>
+  <script src="account-nav.js" defer></script>
+  <script src="notifications.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html" aria-label="海大活動報名系統首頁"><span class="brand-mark" aria-hidden="true">海</span><span>海大活動報名系統<small>NTOU CAMPUS EVENTS</small></span></a>
+      <nav aria-label="主要導覽"><a href="index.html">活動探索</a><a href="manager.html" data-requires-role="event_manager admin" hidden>活動管理</a></nav>
+      <div class="account-nav" data-account-nav></div>
+    </div>
+  </header>
+
+  <main id="main" class="notifications-main">
+    <div class="notifications-heading">
+      <div>
+        <p class="eyebrow">NOTIFICATIONS</p>
+        <h1 id="page-title">我的通知</h1>
+        <p class="account-lead">你報名的活動修改了名稱、時間或地點時，會在這裡通知你。</p>
+      </div>
+      <button id="read-all" class="button button-outline button-small" type="button" hidden>全部標為已讀</button>
+    </div>
+    <p id="status" class="account-status" role="status" aria-live="polite"></p>
+    <ul id="notification-list" class="notification-list" aria-labelledby="page-title"></ul>
+  </main>
+
+  <footer><a class="footer-brand" href="index.html">海大活動報名系統</a><p>國立臺灣海洋大學 · 校園活動探索</p><span>學生專案 · 非官方網站</span></footer>
+</body>
+</html>

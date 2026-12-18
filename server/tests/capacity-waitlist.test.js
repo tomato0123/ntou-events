@@ -217,7 +217,8 @@ test('SQL：名額調低到少於正式人數回傳 409 並回滾，不更新活
 test('SQL：修改活動在同一交易內遞補空出的名額', async () => {
   captureMail();
   const fixture = transactionDatabase([
-    { rowCount: 1, rows: [{ id: 101, manager_id: manager.id }] },
+    // US-09：鎖定活動時一併讀出修改前的名稱、時間、地點；只改名額不觸發異動通知
+    { rowCount: 1, rows: [{ id: 101, manager_id: manager.id, ...base }] },
     { rowCount: 1, rows: [{ registered: 2 }] },
     { rowCount: 1, rows: [{ id: 101, ...base, capacity: 4, is_published: false, created_at: new Date(), manager_id: manager.id }] },
     { rowCount: 0, rows: [] }

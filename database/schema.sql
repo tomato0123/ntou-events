@@ -160,4 +160,71 @@ CREATE TABLE IF NOT EXISTS public.email_verification_sources (
  attempts INTEGER NOT NULL DEFAULT 0
 );
 
+
+-- US-09 活動異動通知（與 database/add_notifications.sql 相同，供新資料庫使用）
+-- 站內通知；read_at 為 NULL 表示未讀
+CREATE TABLE IF NOT EXISTS public.notifications (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    event_id INTEGER NOT NULL,
+    type VARCHAR(30) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    message TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+    read_at TIMESTAMP WITH TIME ZONE,
+
+    CONSTRAINT notifications_user_id_fkey
+        FOREIGN KEY (user_id) REFERENCES public.users (id),
+    CONSTRAINT notifications_event_id_fkey
+        FOREIGN KEY (event_id) REFERENCES public.events (id),
+    CONSTRAINT notifications_type_check
+        CHECK (type IN ('event_updated', 'event_unpublished'))
+);
+
+-- 「我的通知」依時間由新到舊列出
+CREATE INDEX IF NOT EXISTS notifications_user_created
+    ON public.notifications (user_id, created_at DESC, id DESC);
+
+-- 計算未讀數量
+CREATE INDEX IF NOT EXISTS notifications_user_unread
+    ON public.notifications (user_id)
+    WHERE read_at IS NULL;
+
+-- 活動負責人查詢 Email 寄送狀態
+CREATE INDEX IF NOT EXISTS notifications_event
+    ON public.notifications (event_id);
+
+-- Email 待寄佇列：每則站內通知對應一封 Email，與通知在同一交易內寫入，交易提交後才寄出。
+-- status：pending 待寄或等待重試；sent 已經由 SMTP 寄出；
+--         logged 開發模式（MAIL_TRANSPORT=console）只印在主控台、未實際寄出；failed 嘗試 5 次仍失敗。
+-- 寄送失敗不影響活動修改；依 next_attempt_at 自動重試，failed 可由活動負責人手動重試（NFR-07）。
+CREATE TABLE IF NOT EXISTS public.notification_emails (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    notification_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    next_attempt_at TIMESTAMP WITH TIME ZONE NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+    sent_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT notification_emails_notification_id_fkey
+        FOREIGN KEY (notification_id) REFERENCES public.notifications (id),
+    CONSTRAINT notification_emails_notification_unique
+        UNIQUE (notification_id),
+    CONSTRAINT notification_emails_status_check
+        CHECK (status IN ('pending', 'sent', 'logged', 'failed')),
+    CONSTRAINT notification_emails_attempts_check
+        CHECK (attempts >= 0)
+);
+
+-- 重試排程只掃描待寄信件
+CREATE INDEX IF NOT EXISTS notification_emails_due
+    ON public.notification_emails (next_attempt_at, id)
+    WHERE status = 'pending';
+
+
 COMMIT;

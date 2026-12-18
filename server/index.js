@@ -30,6 +30,15 @@ const {
   listRoleChanges
 } = require('./user-role-service');
 const {
+  listMyNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+  getEventEmailStatus,
+  retryFailedEmails,
+  startEmailRetryWorker
+} = require('./notification-service');
+const { checkMailConfig } = require('./mail-adapter');
+const {
   register: registerAccount,
   login: loginAccount,
   verifyEmail,
@@ -48,9 +57,10 @@ app.use(express.json());
 for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manager.css',
   'my-activities.html', 'my-activities.css', 'my-activities.js',
   'manager.js', 'auth-session.js', 'event-form.html', 'event-form.css', 'event-form.js',
-  'admin-users.html', 'admin-users.css', 'admin-users.js','login.html', 'register.html',
-  'verify-email.html', 'account.css', 'account.js', 'account-nav.js','event-detail.html',
-  'event-detail.css','event-detail.js','calendar-link.js']) {
+  'admin-users.html', 'admin-users.css', 'admin-users.js', 'login.html', 'register.html',
+  'verify-email.html', 'account.css', 'account.js', 'account-nav.js', 'event-detail.html',
+  'event-detail.css', 'event-detail.js', 'notifications.html', 'notifications.css', 'notifications.js',
+  'calendar-link.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
@@ -380,6 +390,52 @@ app.delete(
   createCancelRegistrationHandler()
 );
 
+// ==========================================
+// 4. 站內通知 (US-09)：只能讀取、標記自己的通知
+// ==========================================
+
+function notificationRoute(handler, failureMessage) {
+  return async (req, res) => {
+    try {
+      res.json(await handler(req));
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error(`${failureMessage}：`, error.message);
+      res.status(status).json({ error: status >= 500 ? failureMessage : error.message });
+    }
+  };
+}
+
+// 4.1 我的通知（由新到舊，附未讀數量）
+app.get(
+  '/api/users/me/notifications',
+  privateResponse,
+  authenticateToken,
+  notificationRoute(req => listMyNotifications(req.user.id), '查詢通知失敗')
+);
+
+// 4.2 全部標為已讀（須放在 /:id/read 之前，路徑才不會被當成通知編號）
+app.patch(
+  '/api/users/me/notifications/read-all',
+  privateResponse,
+  authenticateToken,
+  notificationRoute(async req => ({
+    message: '已將所有通知標為已讀',
+    data: await markAllNotificationsRead(req.user.id)
+  }), '更新通知失敗')
+);
+
+// 4.3 單則標為已讀
+app.patch(
+  '/api/users/me/notifications/:id/read',
+  privateResponse,
+  authenticateToken,
+  notificationRoute(async req => ({
+    message: '通知已標為已讀',
+    data: await markNotificationRead(req.user.id, req.params.id)
+  }), '更新通知失敗')
+);
+
 // 3.3 管理者查看特定活動的正式與取消名單 (US-08)
 function privateResponse(req, res, next) {
   res.set('Cache-Control', 'no-store');
@@ -408,6 +464,38 @@ app.get('/api/manage/events/:id', privateResponse, authenticateToken, async (req
     res.status(status).json({ error: status >= 500 ? '無法載入活動，請稍後再試' : error.message });
   }
 });
+
+// US-09／NFR-07：活動負責人（或管理員）查看異動通知 Email 寄送狀態，並手動重試失敗的信件
+async function readManagedEventId(req) {
+  const eventId = readEventId(req.params.id);
+  if (!eventId) throw Object.assign(new Error('活動編號必須為正整數'), { statusCode: 400 });
+  const currentUser = await getCurrentUser(req.user);
+  const event = await getManagedEventById(eventId, currentUser);
+  if (!event) throw Object.assign(new Error('找不到該活動'), { statusCode: 404 });
+  return eventId;
+}
+
+app.get(
+  '/api/manage/events/:id/notification-emails',
+  privateResponse,
+  authenticateToken,
+  notificationRoute(async req => ({
+    data: await getEventEmailStatus(await readManagedEventId(req))
+  }), '查詢 Email 寄送狀態失敗')
+);
+
+app.post(
+  '/api/manage/events/:id/notification-emails/retry',
+  privateResponse,
+  authenticateToken,
+  notificationRoute(async req => {
+    const result = await retryFailedEmails(await readManagedEventId(req));
+    return {
+      message: result.requeued > 0 ? `已重新寄送 ${result.requeued} 封失敗的通知信` : '沒有需要重試的通知信',
+      data: result
+    };
+  }, '重試寄送 Email 失敗')
+);
 
 app.get('/api/events/:id/registrations', privateResponse, authenticateToken, async (req, res) => {
     try {
@@ -464,6 +552,12 @@ if (require.main === module) {
   app.listen(PORT, HOST, () => {
     console.log(`後端已啟動：http://${HOST}:${PORT}`);
   });
+  // 寄信設定：只檢查並提示，不中止啟動；設定錯誤時寄信會失敗並進入重試，不會假裝寄出
+  const mail = checkMailConfig();
+  if (!mail.ok) console.error(`Email 設定錯誤，信件將寄送失敗：${mail.errors.join('；')}`);
+  else if (mail.transport === 'console') console.warn('注意：MAIL_TRANSPORT=console，Email 只會印在主控台，不會實際寄出');
+  // US-09／NFR-07：每分鐘重寄到期的異動通知 Email
+  startEmailRetryWorker();
 }
 
 module.exports = app;
