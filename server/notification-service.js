@@ -9,9 +9,7 @@
 const { Pool } = require('pg');
 const { createMailer } = require('./mail-adapter');
 
-const pool = new Pool({
-  connectionTimeoutMillis: 5000
-});
+const pool = new Pool(require('./db-options')());
 
 // 記憶體儲存庫（測試環境或 USE_MOCK_DB=true 時使用）
 const mockNotifications = [];

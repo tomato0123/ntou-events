@@ -1,8 +1,6 @@
 const { Pool } = require('pg');
 
-const pool = new Pool({
-  connectionTimeoutMillis: 5000
-});
+const pool = new Pool(require('./db-options')());
 
 async function checkDatabase() {
   try {

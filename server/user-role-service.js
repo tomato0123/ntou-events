@@ -1,9 +1,7 @@
 const { Pool } = require('pg');
 const { mockUsers } = require('./registration-service');
 
-const pool = new Pool({
-  connectionTimeoutMillis: 5000
-});
+const pool = new Pool(require('./db-options')());
 
 // US-06／UI-07：系統管理員只能在一般使用者與活動管理者之間切換角色。
 const ASSIGNABLE_ROLES = new Set(['user', 'event_manager']);

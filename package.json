@@ -4,6 +4,8 @@
   "description": "NTOU Events local test backend",
   "main": "server/index.js",
   "scripts": {
+    "start:neon": "node --env-file=server/.env --require ./server/require-neon.js server/index.js",
+    "check:neon": "node --require ./server/require-neon.js server/db-check.js",
     "start": "node --env-file=server/.env server/index.js"
   },
   "license": "ISC",

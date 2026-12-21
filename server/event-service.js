@@ -6,9 +6,7 @@ const {
   deliverPendingEmails
 } = require('./notification-service');
 
-const pool = new Pool({
-  connectionTimeoutMillis: 5000
-});
+const pool = new Pool(require('./db-options')());
 
 // 開啟一段交易。一般傳入連線池：取出連線並 BEGIN；
 // 若呼叫端傳入已連線的單一 Client（例如整合測試把整個流程包在外層交易內），
