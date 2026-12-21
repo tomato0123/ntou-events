@@ -12,7 +12,14 @@ const nodemailer = require('nodemailer');
 // 最近寄出的信件（只保留在記憶體，供本機預覽與測試讀取）
 const sentMails = [];
 
-const TRANSPORTS = ['console', 'smtp'];
+const TRANSPORTS = ['console', 'smtp', 'gmail'];
+
+function gmailErrors(env) {
+  const errors = ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN']
+    .filter(key => !env[key]?.trim()).map(key => '未設定 ' + key);
+  if (!validSender(env.MAIL_FROM || '')) errors.push('請設定 MAIL_FROM');
+  return errors;
+}
 
 class MailConfigError extends Error {
   constructor(message) {
@@ -82,6 +89,10 @@ function readSmtpConfig(env = process.env) {
 function checkMailConfig(env = process.env) {
   const transport = getMailTransport(env);
   if (transport === 'console') return { transport, ok: true, errors: [] };
+  if (transport === 'gmail') {
+    const errors = gmailErrors(env);
+    return { transport, ok: !errors.length, errors };
+  }
   if (transport !== 'smtp') {
     return { transport, ok: false, errors: [`不支援的 MAIL_TRANSPORT：${transport}（可用值：${TRANSPORTS.join('、')}）`] };
   }
@@ -135,9 +146,14 @@ function createSmtpMailer(env, createTransport) {
  * @param {object} env 環境變數
  * @param {{createTransport?: Function}} options 測試用：替換 Nodemailer 的 createTransport
  */
-function createMailer(env = process.env, { createTransport = nodemailer.createTransport } = {}) {
+function createMailer(env = process.env, { createTransport = nodemailer.createTransport, request = fetch } = {}) {
   const transport = getMailTransport(env);
   if (transport === 'console') return createConsoleMailer();
+  if (transport === 'gmail') {
+    const errors = gmailErrors(env);
+    if (errors.length) return async () => { throw new MailConfigError(errors.join('；')); };
+    return require('./gmail-mailer')(env, request);
+  }
   if (transport === 'smtp') return createSmtpMailer(env, createTransport);
   // 未支援的寄送方式一律回報失敗，不改用 console
   const error = new MailConfigError(`不支援的 MAIL_TRANSPORT：${transport}（可用值：${TRANSPORTS.join('、')}）`);
