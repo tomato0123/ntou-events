@@ -8,7 +8,7 @@ const { generateToken } = require('./auth-middleware');
 const { mockUsers } = require('./registration-service');
 const { createMailer, getMailTransport } = require('./mail-adapter');
 
-const pool = new Pool({ connectionTimeoutMillis: 5000 });
+const pool = new Pool(require('./db-options')());
 const scrypt = promisify(crypto.scrypt);
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64, maxmem: 64 * 1024 * 1024 };

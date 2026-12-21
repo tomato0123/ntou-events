@@ -1,4 +1,5 @@
 node_modules/
+.neon
 .env
 .env.*
 !.env.example

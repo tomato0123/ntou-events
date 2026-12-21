@@ -7,9 +7,7 @@ const {
   notifyPromotions
 } = require('./waitlist');
 
-const pool = new Pool({
-  connectionTimeoutMillis: 5000
-});
+const pool = new Pool(require('./db-options')());
 
 // 記憶體儲存庫 (提供測試環境或未連線資料庫時備用)
 const mockRegistrations = [];
