@@ -1,32 +1,101 @@
-# 海大活動報名系統 (NTOU Event Registration System)
+# 海大活動報名系統｜NTOU Events
 
-## 專案簡介
-本專案為期末專案，旨在開發一個專為國立臺灣海洋大學設計的活動報名系統。
+國立臺灣海洋大學軟體工程課程・第 8 組
 
-## 基本需求 (MVP)
-1. 使用者分為訪客、一般使用者、活動管理者與系統管理員。
-2. 所有使用者可搜尋與查看活動資訊。
-3. 註冊使用者可報名參加活動。
-4. 使用者可查看已報名活動與參與過的活動歷史。
-5. 一般使用者分為學生、教師與行政人員。
-6. 系統管理員可設定活動管理者權限。
-7. 活動管理者與系統管理員可建立活動與查看名單。
-8. 系統應提供基本的活動報名確認與取消機制。
+[開啟線上系統](https://ntou-events.onrender.com/) · [GitHub 儲存庫](https://github.com/tomato0123/ntou-events) · [自動測試紀錄](https://github.com/tomato0123/ntou-events/actions)
 
-## 進階需求
-1. 進階使用者修改活動資訊（如時間）時，自動通知已報名者。
-2. 活動結束後系統會記錄實際參與情況，並可讓進階使用者查詢。
-3. 支援報名上限與候補名單功能。
-4. 整合Google Calendar，同步活動行程。
-5. 整合Google Map，顯示所有活動地點。
+海大師生可搜尋校園活動、報名或候補，並追蹤活動異動與出席紀錄。社團幹部與校內單位可發布活動、管理名單及登記出席。
 
-## 開發進度與目前階段
-- [x] 確立基本需求
-- [ ] 系統流程圖與線框圖 (Wireframes) 設計
-- [ ] 系統架構與技術選型討論
-- [ ] 核心功能開發
+## 專案文件與成果
 
-## 活動首頁
+| 項目 | 連結 |
+| --- | --- |
+| 軟體需求文件（SRD） | [操作概念、使用者故事與驗收條件](https://hackmd.io/CnRBfQYtSiGrFRVCkqUV4g) |
+| 軟體設計文件（SDD） | [系統架構、介面與流程設計](https://hackmd.io/@MvN6OQCHTqSE0n5gr-LC6Q/HJJdS1zCGg) |
+| 測試文件（TD） | [測試案例、執行結果與缺失追蹤](https://hackmd.io/s/BJCpQGxW7e) |
+| 使用者故事地圖（Miro） | https://miro.com/app/board/uXjVEbIfggY=/ |
+| 團隊分工與工作進度（Trello） | https://trello.com/b/CCMQw0YX/%E6%B5%B7%E5%A4%A7%E6%B4%BB%E5%8B%95%E5%A0%B1%E5%90%8D%E7%B3%BB%E7%B5%B1 |
+| 成果影片 | Iteration 1:https://youtu.be/Ghh_zRo1zQ0
+Iteration 2:https://youtu.be/iOVEjUrLXFs
+Iteration 3 |
+
+## 系統展示情境
+
+依 SRD 第 3 章「操作概念」，以學生參加講座及社團幹部管理活動為例。
+
+1. **訪客搜尋**　以「海洋」為關鍵字，搭配分類篩選，查看講座時間、地點與報名期間。
+2. **學生報名與取消**　完成校園信箱驗證後登入，報名講座。在「我的報名」確認結果，並取消另一場尚未開始的活動，查看保留的取消紀錄。
+3. **活動管理者發布活動**　建立活動、設定名額與報名期間，公開後查看自己負責的活動名單。
+4. **學生候補與遞補**　活動額滿時加入候補。正式報名者取消後，查看候補順位與遞補結果。
+5. **活動管理者通知與點名**　修改活動地點，確認正式及候補報名者收到站內通知與 Email。活動結束後登記出席，讓學生查詢個人紀錄。
+6. **學生加入行事曆**　開啟 Google Calendar 預填頁面並儲存單場活動，或從首頁複製公開 ICS 網址訂閱。
+7. **系統管理員管理權限**　授予或撤銷活動管理者權限，確認權限異動後可存取的名單範圍。
+
+## 系統展示後的改善項目
+
+| 原有問題或限制 | 改善方式 | 驗證結果與限制 |
+| --- | --- | --- |
+| 舊版曾接受未公開活動、已截止活動及未驗證信箱的報名 | 寫入前檢查公開狀態、報名期限與驗證資格 | TD §5.2 記錄整合版分別回傳 404、409、403，三案均未新增報名，複測結案 |
+| 使用者需回到網站查看活動異動 | 名稱、時間、地點變更或活動下架時，建立站內通知及 Email 寄送工作 | 已測試通知對象及模擬寄送失敗情境，正式與候補者實際收信仍須分別核對 |
+| 本機 SMTP 寄信方式在雲端環境受限 | 新增 Gmail API 與 OAuth 授權，保留 SMTP 及本機 console 模式 | 已實測收到雲端帳號驗證信並完成登入 |
+| 本機服務無法直接供外部訪客與 Google 存取 | 網站部署至 Render，資料庫使用 Neon PostgreSQL，提供公開 HTTPS 行事曆來源 | 公開首頁可載入活動，Google 端訂閱更新須另行驗證 |
+
+**範圍調整**　團隊決議取消 US-13（AFR-05，Google Maps 地圖整合）。本次以文字顯示及搜尋活動地點，舊版文件中的地圖模擬測試不列入最終交付成果。
+
+## 開發流程與系統品質提升措施
+
+### 版本控制與持續整合
+
+團隊依使用者故事、介面或部署工作建立分支，透過 [Pull Request](https://github.com/tomato0123/ntou-events/pulls?q=is%3Apr) 比對需求、程式差異與測試結果。提交訊息以 `類型(範圍): 修改摘要` 為原則，例如 `feat(mail): 支援 Gmail API 寄信與 OAuth 授權`。早期格式不完全一致，後期較常以功能編號或模組名稱標示修改範圍。
+
+2026-12-22 統計時，main 累計 113 次提交，儲存庫有 27 個分支、22 筆已關閉 PR、0 筆開啟中 PR。Backend CI 第 35 次執行對應 main 的 `76d5c27`，結果為成功。
+
+[GitHub Actions 工作流程](.github/workflows/ci.yml) 在提出或更新 PR 及推送至 main 時執行下列檢查。
+
+1. 使用 Node.js 22 依鎖定檔安裝相依套件，執行活動規則檢查與後端自動測試。
+2. 在獨立的 PostgreSQL 16 服務建立資料表，重複套用部分遷移腳本，檢查既有活動及報名資料能否保留。
+3. 嘗試寫入重複報名及同時持有正式、候補資格的資料。若資料庫接受這些寫入，CI 即判定失敗。
+
+### 系統品質
+
+| 措施 | 實作與效果 |
+| --- | --- |
+| 身分驗證與權限 | 後端由 JWT 辨識登入者，檢查目前角色與活動歸屬。撤權後持原 Token 查詢名單的請求會被拒絕。詳見[活動歸屬規則](docs/event-ownership.md) |
+| 報名一致性 | 在交易中以 `SELECT ... FOR UPDATE` 鎖定活動列後檢查名額，再以部分唯一索引限制同一人對同一活動只能有一筆有效報名或候補。詳見[名額及候補設計](docs/us-11.md) |
+| 通知可靠性 | 先保存通知與待寄工作，交易提交後再寄信。寄送失敗可重試並保留狀態。詳見[通知設計](docs/us-09-notifications.md) |
+| 操作追蹤 | 保留權限及出席異動紀錄，便於核對更正前後的狀態。詳見[權限管理](docs/ui-07.md)與[出席紀錄](docs/us-10.md) |
+
+## AI 協作方式
+
+團隊使用 AI 協助分析需求、撰寫程式與測試、審查 PR 及整理文件。組員負責決定需求範圍、核對結果與合併變更。
+
+1. **設定規格與限制**　提供使用者故事編號、SRD 驗收條件、SDD、API 與資料表規格，指明可修改範圍。例如取消報名只能操作本人紀錄，且須保留歷史。
+2. **產生實作與案例**　請 AI 提出修改方案、受影響檔案與測試案例，涵蓋正常流程、時間邊界、權限不足及失敗處理。
+3. **人工審查與執行**　組員比對程式差異與需求，查看 CI 結果，再用不同角色操作網站。寄信功能另以實際收件結果確認。
+4. **修正與回歸測試**　若結果不符，提供去除敏感資訊的錯誤訊息、操作步驟、預期與實際結果給 AI 分析。修正後重跑原案例與相關流程，再由組員決定是否合併及更新文件。
+
+**協作實例**　在 [PR #16](https://github.com/tomato0123/ntou-events/pull/16) 審查中，團隊與 AI 比對 AFR-01、NFR-07 和通知實作，決定保留站內通知並補上 Email、重試與失敗紀錄。部署後又發現寄信環境的限制，透過 [PR #22](https://github.com/tomato0123/ntou-events/pull/22) 加入 Gmail API，再用實際驗證信完成登入測試。
+
+## 本機啟動與測試
+
+建議使用 Node.js 22、npm 及 PostgreSQL。以下指令在專案根目錄的 PowerShell 執行。
+
+1. 依下方「第一次建立資料庫」建立本機資料庫及設定檔，填入獨立的 `JWT_SECRET` 與校園信箱網域。請勿提交密碼、金鑰或 OAuth 憑證。
+2. 執行 `npm.cmd ci --prefix server` 安裝相依套件。
+3. 執行 `npm.cmd start --prefix server`，以瀏覽器開啟 <http://127.0.0.1:8000/>。
+
+| PowerShell 指令 | 檢查範圍 |
+| --- | --- |
+| `npm.cmd test --prefix server` | 活動規則與後端自動測試 |
+| `npm.cmd run test:us11 --prefix server` | 名額、候補、報名與取消 |
+| `npm.cmd run test:us09 --prefix server` | 活動異動通知及寄信介面 |
+| `npm.cmd run test:us12 --prefix server` | 行事曆來源與介面 |
+
+CI 通過不代表實體手機、真實收信、Google 訂閱或指定負載下的效能均已驗收。各案例狀態及未完成項目見 [TD 第 5 章](https://hackmd.io/s/BJCpQGxW7e)。
+
+## 功能與維護說明
+
+### 活動首頁
 
 依 [後端開發說明](./server/README.md) 啟動服務，再用瀏覽器開啟 `http://127.0.0.1:8000/`。
 
@@ -36,7 +105,7 @@
 
 首頁只顯示已公開的活動。可依分類篩選，同時搜尋活動名稱、說明與地點。網址會保留選用條件，可重新整理及分享。詳見 [UI-01 活動分類規格](docs/event-category-spec.md)。
 
-### US-12 Google Calendar
+#### US-12 Google Calendar
 
 - **加入單場活動**：在公開活動詳情，或在「我的報名」中已正式報名的公開活動卡片，按「加入 Google Calendar」。確認預填資訊後，在 Google Calendar 按「儲存」。
 - **訂閱公開活動**：在首頁按「訂閱 Google Calendar」，複製網址後貼到電腦版 Google Calendar 的「其他日曆 → 透過網址」。複製失敗時可手動選取，來源讀取失敗時可按「重新檢查」。
@@ -50,11 +119,11 @@
 | 本系統確認 Google 操作結果 | 無法確認儲存 | 無法確認訂閱或更新 |
 | 公開部署網址 | 不一定需要 | 需要可從網際網路讀取的 HTTPS 網址 |
 
-本機可測試預填網址及讀取 `/api/calendar.ics`。來源檢查只確認目前瀏覽器可讀取，正式訂閱與更新頻率由 Google 決定。本系統不保存 Google 帳號或 Token。技術與測試資料見 [US-12 開發說明](docs/us-12.md)。
+本機可測試預填網址及讀取 `/api/calendar.ics`。來源檢查只確認目前瀏覽器可讀取，正式訂閱與更新頻率由 Google 決定。行事曆功能不保存使用者的 Google 帳號或 Token。技術與測試資料見 [US-12 開發說明](docs/us-12.md)。
 
-## 後端開發
+### 後端開發
 
-UI-06 活動名單頁已接上 US-02 帳密登入。具活動管理權限的使用者登入後，可從首頁「活動管理」進入 `manager.html`。開發環境的 Email 驗證連結會顯示在後端主控台。詳見 [帳號功能文件](docs/auth-login.md)與 [UI-06 文件](docs/ui-06.md)。
+UI-06 活動名單頁已接上 US-02 帳密登入。具活動管理權限的使用者登入後，可從首頁「活動管理」進入 `manager.html`。console 模式的 Email 驗證連結會顯示在後端主控台。詳見 [帳號功能文件](docs/auth-login.md)與 [UI-06 文件](docs/ui-06.md)。
 
 後端使用 Node.js、Express 與 PostgreSQL。
 
@@ -69,11 +138,11 @@ US-05 已提供 `GET /api/users/me/registrations`，登入者可查詢自己的�
 - US-04：登入者取消本人的有效報名。
 - US-06：系統管理員授予或撤銷活動管理者權限。
 
-## 資料庫
+### 資料庫
 
 本專案使用 PostgreSQL。
 
-### 第一次建立資料庫
+#### 第一次建立資料庫
 
 1. 在 pgAdmin 建立空白資料庫，命名為 `ntou_events`。
 2. 對該資料庫開啟 Query Tool。
@@ -83,28 +152,27 @@ US-05 已提供 `GET /api/users/me/registrations`，登入者可查詢自己的�
 
 `schema.sql` 會建立使用者、活動、報名、Email 驗證和權限異動紀錄所需的資料表及索引。此腳本適用於空白資料庫。既有資料庫請依[切換步驟](./server/README.md#從原型登入切換共用測試環境)備份並套用遷移。
 
-### 既有資料庫加入活動分類
+#### 既有資料庫加入活動分類
 
 先備份並停止舊版後端，再執行 `server/db/migrations/001_add_event_category.sql`。遷移後啟動新版後端，原有未分類的活動會先歸為「其他」。新建資料庫直接使用 `database/schema.sql`。
 
-### 檢查現有結構
+#### 檢查現有結構
 
 `database/inspect_schema.sql` 用來查詢既有資料表的欄位、
 限制與索引，不會建立資料表。
 
 下載本專案不會自動建立資料庫，也不會取得其他人的資料。
 
-### 防止重複有效報名
+#### 防止重複有效報名
 
 新資料庫由 `schema.sql` 建立部分唯一索引。既有資料庫請先備份，再執行
 `database/add_registrations_one_active.sql`；若已有重複有效報名，腳本會停止且不會刪除資料。
 
-### 活動異動通知（US-09）
+#### 活動異動通知（US-09）
 
 新資料庫由 `schema.sql` 建立 `notifications`（站內通知）與 `notification_emails`（Email 待寄佇列）資料表。
 既有資料庫請先備份，再執行 `database/add_notifications.sql`（可重複執行，不修改既有資料）。
 已建立過舊版 US-09 資料表的資料庫也要重新執行一次，以支援活動下架通知（`event_unpublished`）與開發模式紀錄（`logged`）。
 
 已公開活動的名稱、時間或地點變更，或活動下架時，系統以站內通知與 Email 通知正式與候補報名者。
-Email 預設 `MAIL_TRANSPORT=console`（只印在後端主控台）；要實際寄信請在 `server/.env` 設定 SMTP，
-步驟見 [後端說明](server/README.md#email-寄送設定us-02us-09us-11-共用)，規格見 [US-09 文件](docs/us-09-notifications.md)。
+Email 預設使用 `MAIL_TRANSPORT=console`，僅在後端主控台輸出。實際寄信可使用 `smtp` 或 `gmail`。雲端部署使用 Gmail API 時，請在服務端設定 `GMAIL_CLIENT_ID`、`GMAIL_CLIENT_SECRET`、`GMAIL_REFRESH_TOKEN` 與寄件者 `MAIL_FROM`。詳見[寄信介面](server/mail-adapter.js)與[後端說明](server/README.md)。
