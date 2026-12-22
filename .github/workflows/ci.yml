@@ -47,6 +47,11 @@ jobs:
       - name: Run backend tests
         run: npm test --prefix server
 
+      - name: Validate US-09 with real PostgreSQL and local SMTP
+        env:
+          US09_DISPOSABLE_PG: '1'
+        run: npm run test:us09:integration --prefix server
+
       - name: Validate schema and existing-database migration
         run: |
           psql -v ON_ERROR_STOP=1 -f database/schema.sql

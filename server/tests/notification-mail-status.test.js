@@ -1,0 +1,34 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { randomBytes } = require('node:crypto');
+process.env.USE_MOCK_DB = 'true';
+process.env.JWT_SECRET = randomBytes(32).toString('hex');
+const app = require('../index');
+const { generateToken } = require('../auth-middleware');
+const { mockUsers } = require('../registration-service');
+const { mockEvents } = require('../event-service');
+
+test('US-09 郵件設定只向活動負責人提供安全的狀態摘要，重試回應不宣稱送達', async t => {
+  const original = { ...process.env }; t.after(() => { for (const key of Object.keys(process.env)) if (!(key in original)) delete process.env[key]; Object.assign(process.env, original); });
+  mockUsers.push({ id: 1, role: 'event_manager', name: '負責人' }, { id: 2, role: 'event_manager' });
+  mockEvents.push({ id: 101, manager_id: 1, title: '活動', starts_at: '2031-01-01T00:00:00Z', ends_at: '2031-01-01T01:00:00Z', is_published: true });
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening'); t.after(() => new Promise(r => server.close(r)));
+  const endpoint = `http://127.0.0.1:${server.address().port}/api/manage/events/101/notification-emails`;
+  const owner = { Authorization: `Bearer ${generateToken({ id: 1, role: 'event_manager' })}` };
+  process.env.MAIL_TRANSPORT = 'console';
+  let res = await fetch(endpoint, { headers: owner }); assert.equal(res.status, 200); assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.deepEqual((await res.json()).data.mail, { transport: 'console', configured: true });
+  process.env.MAIL_TRANSPORT = 'gmail';
+  for (const key of ['GMAIL_CLIENT_ID','GMAIL_CLIENT_SECRET','GMAIL_REFRESH_TOKEN','MAIL_FROM']) delete process.env[key];
+  res = await fetch(endpoint, { headers: owner });
+  assert.deepEqual((await res.json()).data.mail, { transport: 'gmail', configured: false });
+  Object.assign(process.env, { GMAIL_CLIENT_ID: 'private-id', GMAIL_CLIENT_SECRET: 'private-secret', GMAIL_REFRESH_TOKEN: 'private-refresh', MAIL_FROM: 'sender@example.test' });
+  res = await fetch(endpoint, { headers: owner }); const body = await res.json();
+  assert.deepEqual(body.data.mail, { transport: 'gmail', configured: true });
+  assert.ok(!JSON.stringify(body).includes('private-')); assert.ok(!JSON.stringify(body).includes('@example.test'));
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal((await fetch(endpoint, { headers: { Authorization: `Bearer ${generateToken({ id: 2, role: 'event_manager' })}` } })).status, 403);
+  res = await fetch(endpoint + '/retry', { method: 'POST', headers: owner });
+  assert.equal(res.status, 200); assert.deepEqual((await res.json()).data.status.mail, { transport: 'gmail', configured: true });
+});

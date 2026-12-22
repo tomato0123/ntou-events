@@ -126,11 +126,17 @@
         </div>
       </form>
       <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
-      <!-- US-09／NFR-07：異動通知 Email 寄送狀態（僅編輯已有通知的活動時顯示） -->
-      <div id="email-status-panel" class="email-status" hidden>
+      <!-- US-09／NFR-07：編輯活動時可確認寄信狀態與重新整理，不影響活動儲存。 -->
+      <section id="email-status-panel" class="email-status" aria-labelledby="email-status-title" hidden>
+        <h2 id="email-status-title">活動通知</h2>
+        <p class="field-note">已公開活動的名稱、時間或地點變更，以及下架時，會通知正式報名者與候補者；已取消報名者不會收到。</p>
+        <p id="email-service-status" class="field-note"></p>
         <p id="email-status" class="field-note" role="status" aria-live="polite"></p>
-        <button id="email-retry" class="button button-outline button-small" type="button" hidden>重新寄送失敗的通知信</button>
-      </div>
+        <div class="form-actions">
+          <button id="email-refresh" class="button button-outline button-small" type="button">重新整理寄送狀態</button>
+          <button id="email-retry" class="button button-outline button-small" type="button" hidden>重新寄送失敗的通知信</button>
+        </div>
+      </section>
     </section>
   </main>
 
