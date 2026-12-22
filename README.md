@@ -17,7 +17,7 @@
 | 團隊分工與工作進度（Trello） | https://trello.com/b/CCMQw0YX/%E6%B5%B7%E5%A4%A7%E6%B4%BB%E5%8B%95%E5%A0%B1%E5%90%8D%E7%B3%BB%E7%B5%B1 |
 | 成果影片 | Iteration 1:https://youtu.be/Ghh_zRo1zQ0
 Iteration 2:https://youtu.be/iOVEjUrLXFs
-Iteration 3 |
+Iteration 3:https://youtu.be/1tm4yE3nsOA |
 
 ## 系統展示情境
 
