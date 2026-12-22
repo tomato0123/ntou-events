@@ -86,6 +86,9 @@ async function api(path, options = {}) {
   }
   let body = null;
   try { body = await response.json(); } catch { /* 非 JSON 回應 */ }
+  if ((readAuth()?.token || '') !== (auth?.token || '')) {
+    throw Object.assign(new Error('登入狀態已變更，請重新操作。'), { stale: true });
+  }
   if (!response.ok) {
     const error = new Error(body?.error || `操作失敗（HTTP ${response.status}）`);
     error.status = response.status;
@@ -100,6 +103,12 @@ async function api(path, options = {}) {
 let viewGeneration = 0;
 async function showView() {
   const generation = ++viewGeneration;
+  // Clear the previous account's activity immediately, before looking up the new account.
+  editingId = null;
+  eventGeneration += 1;
+  resetEmailStatus();
+  form.reset();
+  editorPanel.hidden = true;
   let user = null;
   let failed = false;
   if (readAuth()) {
@@ -179,14 +188,22 @@ picker.addEventListener('change', () => {
   if (picker.value) loadEvent(Number(picker.value)); else startCreate();
 });
 
+let eventGeneration = 0;
 async function loadEvent(id) {
+  const current = ++eventGeneration;
+  editingId = null;
+  resetEmailStatus();
+  submitButton.disabled = true;
   setStatus($('#form-status'), 'loading', '載入活動資料中…');
   try {
     const item = await api(`/manage/events/${id}`);
+    if (current !== eventGeneration || editorPanel.hidden) return;
     fillForm(item);
     setEditing(item.id);
+    submitButton.disabled = false;
     setStatus($('#form-status'), '', '');
   } catch (error) {
+    if (error.stale || current !== eventGeneration) return;
     setStatus($('#form-status'), 'error', `無法載入活動：${error.message}`);
   }
 }
@@ -217,17 +234,37 @@ function setEditing(id) {
 const emailPanel = $('#email-status-panel');
 const emailStatus = $('#email-status');
 const emailRetry = $('#email-retry');
+const emailRefresh = $('#email-refresh');
+const emailServiceStatus = $('#email-service-status');
 let emailGeneration = 0;
+let emailTimer = null;
+
+function resetEmailStatus() {
+  emailGeneration += 1;
+  clearTimeout(emailTimer);
+  emailPanel.hidden = true;
+  emailRetry.hidden = true;
+  emailRetry.disabled = false;
+  emailRefresh.disabled = false;
+  emailServiceStatus.textContent = '';
+  setStatus(emailStatus, '', '');
+}
 
 function renderEmailStatus(data) {
   const logged = data.logged || 0;
   const total = data.pending + data.sent + logged + data.failed;
-  emailPanel.hidden = total === 0;
+  emailPanel.hidden = false;
   emailRetry.hidden = data.failed === 0;
-  const parts = [`已寄出 ${data.sent} 封`];
+  emailRetry.disabled = data.mail?.configured === false || data.mail?.transport === 'console';
+  emailServiceStatus.textContent = data.mail?.configured === false
+    ? '郵件服務尚未設定完成，請聯絡系統管理員。活動與站內通知仍會保存。'
+    : data.mail?.transport === 'console'
+      ? '目前只會建立站內通知，不會寄出真實 Email。請聯絡系統管理員啟用郵件服務。'
+      : '寄送成功表示郵件服務已接受信件，仍請收件者確認收件匣或垃圾郵件匣。';
+  const parts = total ? [`已送交郵件服務 ${data.sent} 封`] : ['目前沒有活動異動通知需要寄送'];
   // 開發模式（MAIL_TRANSPORT=console）只印在後端主控台，不可當成已寄出
   if (logged) parts.push(`開發模式僅印在主控台、未實際寄出 ${logged} 封`);
-  if (data.pending) parts.push(`等待寄送或自動重試中 ${data.pending} 封`);
+  if (data.pending) parts.push(`等待寄送或自動重試中 ${data.pending} 封；此頁每 10 秒更新狀態`);
   if (data.failed) {
     const who = data.failures.map(item => `${item.user_name || '（未填姓名）'}：${item.last_error || '寄送失敗'}`);
     parts.push(`寄送失敗 ${data.failed} 封（${who.join('；')}）`);
@@ -237,36 +274,66 @@ function renderEmailStatus(data) {
 
 async function loadEmailStatus(id) {
   const current = ++emailGeneration;
-  if (!id) {
-    emailPanel.hidden = true;
+  const token = readAuth()?.token;
+  clearTimeout(emailTimer);
+  if (!id || !token || editorPanel.hidden) {
+    resetEmailStatus();
     return;
   }
+  const isCurrent = () => current === emailGeneration && editingId === id &&
+    token === readAuth()?.token && !editorPanel.hidden;
+  emailPanel.hidden = false;
+  emailRefresh.disabled = true;
+  emailRetry.hidden = true;
+  setStatus(emailStatus, '', '正在確認通知寄送狀態…');
   try {
     const result = await api(`/manage/events/${id}/notification-emails`);
-    if (current === emailGeneration) renderEmailStatus(result.data);
-  } catch {
-    // 狀態只是輔助資訊，查詢失敗不影響編輯
-    if (current === emailGeneration) emailPanel.hidden = true;
+    if (!isCurrent()) return;
+    renderEmailStatus(result.data);
+    if (result.data.pending) emailTimer = setTimeout(() => loadEmailStatus(id), 10000);
+  } catch (error) {
+    if (!isCurrent()) return;
+    emailServiceStatus.textContent = '';
+    setStatus(emailStatus, 'error', `暫時無法確認寄送狀態：${error.message} 活動儲存不受影響，請按「重新整理寄送狀態」再試。`);
+    if (error.status === 401) { saveAuth(null); showView(); }
+  } finally {
+    if (isCurrent()) emailRefresh.disabled = false;
   }
 }
 
+emailRefresh.addEventListener('click', () => loadEmailStatus(editingId));
+window.addEventListener('pagehide', () => { clearTimeout(emailTimer); emailGeneration += 1; });
+
 emailRetry.addEventListener('click', async () => {
-  if (!editingId) return;
+  if (!editingId || emailRetry.disabled) return;
+  const id = editingId;
+  const current = ++emailGeneration;
+  const token = readAuth()?.token;
+  const isCurrent = () => current === emailGeneration && editingId === id &&
+    token === readAuth()?.token && !editorPanel.hidden;
+  clearTimeout(emailTimer);
   emailRetry.disabled = true;
+  emailRefresh.disabled = true;
+  setStatus(emailStatus, '', '正在重新處理失敗的通知信…');
   try {
-    const result = await api(`/manage/events/${editingId}/notification-emails/retry`, { method: 'POST' });
-    renderEmailStatus(result.data.status);
+    await api(`/manage/events/${id}/notification-emails/retry`, { method: 'POST' });
+    if (isCurrent()) await loadEmailStatus(id);
   } catch (error) {
-    setStatus(emailStatus, 'error', `重新寄送失敗：${error.message}`);
+    if (isCurrent()) {
+      setStatus(emailStatus, 'error', `重新寄送失敗：${error.message} 請重新整理寄送狀態後再試。`);
+      if (error.status === 401) { saveAuth(null); showView(); }
+    }
   } finally {
-    emailRetry.disabled = false;
+    if (isCurrent()) { emailRetry.disabled = false; emailRefresh.disabled = false; }
   }
 });
 
 function startCreate() {
+  eventGeneration += 1;
   form.reset();
   clearErrors();
   setEditing(null);
+  submitButton.disabled = false;
 }
 
 $('#reset-button').addEventListener('click', () => {
@@ -343,13 +410,17 @@ form.addEventListener('submit', async event => {
   }
 
   const isEdit = editingId !== null;
+  const generation = viewGeneration;
+  const id = editingId;
   submitButton.disabled = true;
+  picker.disabled = true;
   setStatus(status, 'loading', isEdit ? '儲存修改中…' : '建立活動中…');
   try {
-    const result = await api(isEdit ? `/events/${editingId}` : '/events', {
+    const result = await api(isEdit ? `/events/${id}` : '/events', {
       method: isEdit ? 'PUT' : 'POST',
       body: JSON.stringify(collectPayload())
     });
+    if (generation !== viewGeneration) return;
     const saved = result.data;
     fillForm(saved);
     setEditing(saved.id);
@@ -360,7 +431,7 @@ form.addEventListener('submit', async event => {
     const emailParts = !email ? []
       : email.error ? ['Email 暫時無法寄送，系統會自動重試']
       : [
-        `Email 已寄出 ${email.sent} 封`,
+        `已送交郵件服務 ${email.sent} 封`,
         ...(email.logged ? [`開發模式僅印在主控台、未實際寄出 ${email.logged} 封`] : []),
         ...(email.retrying ? [`${email.retrying} 封寄送失敗、系統會自動重試`] : []),
         ...(email.failed ? [`${email.failed} 封已達重試上限`] : [])
@@ -373,6 +444,7 @@ form.addEventListener('submit', async event => {
       : '';
     setStatus(status, 'success', `${result.message || (isEdit ? '活動更新成功' : '活動建立成功')}：#${saved.id}「${saved.title}」，目前狀態為${saved.is_published ? '已公開' : '未公開'}，名額${saved.capacity == null ? '不限' : ` ${saved.capacity} 人`}。${notified}`);
   } catch (error) {
+    if (error.stale || generation !== viewGeneration) return;
     if (error.status === 401) {
       saveAuth(null);
       showView();
@@ -385,6 +457,7 @@ form.addEventListener('submit', async event => {
     setStatus(status, 'error', `${isEdit ? '修改' : '建立'}失敗：${error.message}`);
   } finally {
     submitButton.disabled = false;
+    picker.disabled = false;
   }
 });
 
