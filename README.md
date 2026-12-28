@@ -10,9 +10,9 @@
 
 | 項目 | 連結 |
 | --- | --- |
-| 軟體需求文件（SRD） | [操作概念、使用者故事與驗收條件](https://hackmd.io/CnRBfQYtSiGrFRVCkqUV4g) |
-| 軟體設計文件（SDD） | [系統架構、介面與流程設計](https://hackmd.io/@MvN6OQCHTqSE0n5gr-LC6Q/HJJdS1zCGg) |
-| 測試文件（TD） | [測試案例、執行結果與缺失追蹤](https://hackmd.io/s/BJCpQGxW7e) |
+| 軟體需求文件（SRD） | [操作概念、使用者故事與驗收條件](https://hackmd.io/CnRBfQYtSiGrFRVCkqUV4g) · [PDF v1.7](docs/SRD-v1.7.pdf) |
+| 軟體設計文件（SDD） | [系統架構、介面與流程設計](https://hackmd.io/@MvN6OQCHTqSE0n5gr-LC6Q/HJJdS1zCGg) · [PDF v0.7](docs/SDD-v0.7.pdf) |
+| 測試文件（TD） | [測試案例、執行結果與缺失追蹤](https://hackmd.io/s/BJCpQGxW7e) · [PDF v0.9](docs/TD-v0.9.pdf) |
 | 使用者故事地圖（Miro） | https://miro.com/app/board/uXjVEbIfggY=/ |
 | 團隊分工與工作進度（Trello） | https://trello.com/b/CCMQw0YX/%E6%B5%B7%E5%A4%A7%E6%B4%BB%E5%8B%95%E5%A0%B1%E5%90%8D%E7%B3%BB%E7%B5%B1 |
 | Demo 成果影片 | [Iteration 1](https://youtu.be/Ghh_zRo1zQ0) · [Iteration 2](https://youtu.be/iOVEjUrLXFs) · [Iteration 3](https://youtu.be/1tm4yE3nsOA) |
@@ -68,7 +68,9 @@
 
 ## 測試結果與驗收限制
 
-截至 2026/12/28，[TD v0.8](https://hackmd.io/s/BJCpQGxW7e) 累計 **108 項案例，102 項通過、6 項部分完成、0 項失敗**，通過率為 94.4%。各案例採最近一次執行結果。另在 [d9eee0c](https://github.com/tomato0123/ntou-events/commit/d9eee0c) 執行的 118 項 Node.js 自動測試全部通過，與 TD 案例分開統計。
+截至 2026/12/29，[TD v0.9](https://hackmd.io/s/BJCpQGxW7e) 累計 **113 項案例，107 項通過、6 項部分完成、0 項失敗**，通過率為 94.7%。各案例採最近一次執行結果。另在 [d9eee0c](https://github.com/tomato0123/ntou-events/commit/d9eee0c) 執行的 118 項 Node.js 自動測試全部通過，與 TD 案例分開統計。
+
+TD 第 3.21 節新增五項案例。本機 PostgreSQL 與瀏覽器測試確認空白報名紀錄提示、重新整理後的資料保存及取消後重新報名。管理介面以模擬回應驗證通知摘要、手動重寄及出席更正，實際收信另行驗收。
 
 ### 單機效能複測
 
