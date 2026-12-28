@@ -56,7 +56,7 @@ const CATEGORIES = [
 const CATEGORY_VALUES = new Set(CATEGORIES.map(option => option.value));
 
 // 活動欄位（API v2.3 分類 + US-11 名額上限）
-const EVENT_COLUMNS = `id, title, description, location, category, starts_at, ends_at,
+const EVENT_COLUMNS = `id, title, description, location, organizer, category, starts_at, ends_at,
   registration_opens_at, registration_closes_at, is_published, capacity, created_at`;
 // US-11：公開查詢附上正式報名與候補人數（不含任何報名者個資）
 const COUNT_COLUMNS = `
@@ -112,7 +112,7 @@ function requireTime(value, label, field) {
  * @param {object} data
  * @returns {object} 清理與標準化後的資料
  */
-function validateEventData(data) {
+function validateEventData(data, { editing = false } = {}) {
   if (!data || typeof data !== 'object') {
     throw badRequest('活動資料不得為空');
   }
@@ -158,6 +158,9 @@ function validateEventData(data) {
     title,
     description,
     location,
+    ...(editing && !Object.hasOwn(data, 'organizer') ? {} : {
+      organizer: requireText(data.organizer, '主辦單位', 'organizer', 100)
+    }),
     category: requireCategory(data.category),
     starts_at: startDate.toISOString(),
     ends_at: endDate.toISOString(),
@@ -199,6 +202,7 @@ function toEvent(row) {
     title: row.title,
     description: row.description,
     location: row.location,
+    organizer: row.organizer ?? null,
     category: row.category,
     starts_at: toIso(row.starts_at),
     ends_at: toIso(row.ends_at),
@@ -283,8 +287,8 @@ async function createEvent(data, currentUser, customPool = null) {
     const result = await activePool.query(
       // 以資料庫目前角色為準（US-06 撤權後舊 Token 立即失效），負責人為登入建立者
       `INSERT INTO events (title, description, location, starts_at, ends_at, manager_id,
-         registration_opens_at, registration_closes_at, is_published, category, capacity, created_at)
-       SELECT $1, $2, $3, $4, $5, users.id, $7, $8, $9, $10, $11, NOW()
+         registration_opens_at, registration_closes_at, is_published, category, capacity, organizer, created_at)
+       SELECT $1, $2, $3, $4, $5, users.id, $7, $8, $9, $10, $11, $12, NOW()
        FROM users
        WHERE users.id = $6
          AND users.role IN ('admin', 'event_manager')
@@ -300,7 +304,8 @@ async function createEvent(data, currentUser, customPool = null) {
         validated.registration_closes_at,
         validated.is_published,
         validated.category,
-        validated.capacity
+        validated.capacity,
+        validated.organizer
       ]
     );
 
@@ -329,7 +334,7 @@ async function updateEvent(id, data, currentUser, customPool = null) {
   if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
     throw badRequest('活動編號必須為正整數');
   }
-  const validated = validateEventData(data);
+  const validated = validateEventData(data, { editing: true });
   const activePool = customPool || pool;
 
   const notFound = () => {
@@ -403,7 +408,7 @@ async function updateEvent(id, data, currentUser, customPool = null) {
       `UPDATE events
        SET title = $1, description = $2, location = $3, starts_at = $4, ends_at = $5,
            registration_opens_at = $6, registration_closes_at = $7, is_published = $8,
-           category = $9, capacity = $10
+           category = $9, capacity = $10, organizer = COALESCE($12, organizer)
        WHERE id = $11
        RETURNING ${EVENT_COLUMNS}, manager_id`,
       [
@@ -417,7 +422,8 @@ async function updateEvent(id, data, currentUser, customPool = null) {
         validated.is_published,
         validated.category,
         validated.capacity,
-        id
+        id,
+        validated.organizer ?? null
       ]
     );
     if (result.rows.length === 0) throw notFound();

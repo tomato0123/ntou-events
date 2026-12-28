@@ -153,7 +153,7 @@
     document.title = `${event.title}｜海大活動報名系統`;
     posterTitleEl.textContent = event.title;
     titleEl.textContent = event.title;
-    organizerEl.textContent = event.organizer || '國立臺灣海洋大學';
+    organizerEl.textContent = event.organizer || '未提供';
     const validDisplayTime = [event.starts_at, event.ends_at]
       .every(value => typeof value === 'string' && Number.isFinite(Date.parse(value)));
     timeEl.textContent = validDisplayTime ? formatRange(event.starts_at, event.ends_at) : '活動時間暫時無法顯示';

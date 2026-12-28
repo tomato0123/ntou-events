@@ -16,7 +16,7 @@ const { createRegisterForEventHandler, createCancelRegistrationHandler } = requi
 // US-03 起報名須在公開且開放期間內：活動以「現在」為基準，報名中、尚未開始
 const hours = h => new Date(Date.now() + h * 3600e3).toISOString();
 const base = {
-  title: '名額測試', description: '測試', location: '電資大樓 302', category: 'lecture',
+  title: '名額測試', description: '測試', organizer: '測試社團', location: '電資大樓 302', category: 'lecture',
   starts_at: hours(48), ends_at: hours(50),
   registration_opens_at: hours(-24), registration_closes_at: hours(24)
 };

@@ -11,6 +11,7 @@ const MAX_CAPACITY = 100000; // 與後端 event-service.js 相同
 const TEXT_FIELDS = [
   { name: 'title', label: '活動名稱', max: 100 },
   { name: 'description', label: '活動說明', max: 2000 },
+  { name: 'organizer', label: '主辦單位', max: 100 },
   { name: 'location', label: '活動地點', max: 200 }
 ];
 const TIME_LABELS = {

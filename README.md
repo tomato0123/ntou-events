@@ -152,6 +152,12 @@ US-05 已提供 `GET /api/users/me/registrations`，登入者可查詢自己的�
 
 `schema.sql` 會建立使用者、活動、報名、Email 驗證和權限異動紀錄所需的資料表及索引。此腳本適用於空白資料庫。既有資料庫請依[切換步驟](./server/README.md#從原型登入切換共用測試環境)備份並套用遷移。
 
+#### 既有資料庫加入主辦單位
+
+部署新版後端前，請先備份資料庫並執行 [add_event_organizer.sql](database/add_event_organizer.sql)。此腳本可重複執行，既有活動的主辦單位預設為 NULL，詳情頁顯示「未提供」。新建資料庫直接使用 `database/schema.sql`。
+
+建立活動時須填寫主辦單位（`organizer`，去除首尾空白後為 1 至 100 字元）。編輯 API 省略此欄位時保留原值。主辦單位僅供顯示，活動管理權限仍依 `manager_id` 與使用者角色判定。
+
 #### 既有資料庫加入活動分類
 
 先備份並停止舊版後端，再執行 `server/db/migrations/001_add_event_category.sql`。遷移後啟動新版後端，原有未分類的活動會先歸為「其他」。新建資料庫直接使用 `database/schema.sql`。
