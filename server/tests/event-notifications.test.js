@@ -29,7 +29,7 @@ const other = { id: 20, role: 'event_manager' };
 const original = {
   title: '海洋講座',
   description: '說明',
-  location: '電資大樓 302',
+  organizer: '測試社團', location: '電資大樓 302',
   category: 'lecture',
   starts_at: '2030-01-01T10:00:00Z',
   ends_at: '2030-01-01T12:00:00Z',

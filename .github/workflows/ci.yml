@@ -87,6 +87,16 @@ jobs:
           fi
           node --test server/tests/event-categories.pg.js
 
+      - name: Validate organizer upgrade on existing events
+        run: |
+          psql -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.events DROP COLUMN organizer'
+          psql -v ON_ERROR_STOP=1 -f database/add_event_organizer.sql
+          test "$(psql -tAc 'SELECT count(*) FROM events WHERE id = 1 AND organizer IS NULL')" = '1'
+          psql -v ON_ERROR_STOP=1 -c "UPDATE events SET organizer = 'Club' WHERE id = 1"
+          psql -v ON_ERROR_STOP=1 -f database/add_event_organizer.sql
+          test "$(psql -tAc 'SELECT organizer FROM events WHERE id = 1')" = 'Club'
+          test "$(psql -tAc 'SELECT count(*) FROM registrations WHERE event_id = 1')" = '1'
+
       - name: Validate event category upgrade
         run: |
           # 以保留既有活動與報名紀錄的舊結構驗證升級流程。

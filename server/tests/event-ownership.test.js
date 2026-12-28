@@ -10,7 +10,7 @@ const owner = { id: 10, role: 'event_manager' };
 const other = { id: 20, role: 'event_manager' };
 const admin = { id: 30, role: 'admin' };
 const eventInput = {
-  title: 'Ownership fixture', description: 'Test', location: 'Test room',
+  title: 'Ownership fixture', description: 'Test', organizer: '測試社團', location: 'Test room',
   category: 'lecture',
   starts_at: '2030-01-01T10:00:00Z', ends_at: '2030-01-01T12:00:00Z',
   // UI-05 起報名期間為必填（SRD US-07）

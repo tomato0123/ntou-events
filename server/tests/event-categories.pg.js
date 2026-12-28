@@ -14,7 +14,7 @@ test('PostgreSQL：分類寫入、公開篩選、草稿編輯及資料庫限制'
     const input = {
       title: 'UI01 category CI',
       description: '活動說明',
-      location: 'Room 100%_A',
+      organizer: '測試社團', location: 'Room 100%_A',
       category: 'lecture',
       registration_opens_at: '2029-12-01T00:00:00Z',
       registration_closes_at: '2029-12-31T00:00:00Z',
@@ -23,6 +23,13 @@ test('PostgreSQL：分類寫入、公開篩選、草稿編輯及資料庫限制'
       is_published: true
     };
     const first = await createEvent(input, manager, database);
+    assert.equal(first.organizer, input.organizer);
+    assert.equal((await getEventById(first.id, database)).organizer, input.organizer);
+    const renamed = '海洋社 & <資工系>';
+    await updateEvent(first.id, { ...input, organizer: renamed }, manager, database);
+    const { organizer, ...legacy } = input;
+    await updateEvent(first.id, legacy, manager, database);
+    assert.equal((await getEventById(first.id, database)).organizer, renamed);
     const second = await createEvent(input, manager, database);
     const otherCategory = await createEvent({ ...input, category: 'club' }, manager, database);
     const otherLocation = await createEvent({ ...input, location: 'Room 100XA' }, manager, database);

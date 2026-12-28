@@ -21,6 +21,7 @@ const { mockUsers } = require('./registration-service');
 
 // 合法報名期間 (早於下方所有測試活動的開始時間)
 const REG = {
+  organizer: '測試社團',
   category: 'lecture',
   registration_opens_at: '2026-10-01T00:00:00Z',
   registration_closes_at: '2026-11-15T00:00:00Z'
@@ -53,6 +54,7 @@ async function runServiceTests() {
   console.log('\n--- 測試 1：建立合法活動 ---');
   try {
     const validEvent = {
+      organizer: '海大資工系',
       title: '2026 海大程式設計黑客松',
       description: '全校性黑客松，歡迎各科系組隊挑戰！',
       location: '電資大樓 國際會議廳',
@@ -287,6 +289,12 @@ async function runApiHttpTests() {
     assert(getRes.status === 200, '訪客查詢活動回傳 200 OK');
     assert(Array.isArray(getBody.data) && getBody.data.some(e => e.title === 'AI 實戰工作坊'), '訪客可以在公開列表查看到剛發布的活動');
 
+    const publicDetail = await fetch(baseUrl + '/events/' + createBody.data.id);
+    assert(publicDetail.status === 200 && (await publicDetail.json()).organizer === REG.organizer,
+      'US01-05 建立後公開詳情回傳指定主辦單位');
+    assert(getBody.data.find(item => item.id === createBody.data.id)?.organizer === REG.organizer,
+      '公開列表回傳主辦單位');
+
     // API 測試 2：欄位缺漏與不合理時間設定
     console.log('\n--- API 測試 2：API 欄位檢核與時間驗證 ---');
     // 2-1 缺少 title
@@ -374,6 +382,7 @@ async function runApiHttpTests() {
       description: '延長實作時間。',
       location: '資訊大樓 303 教室',
       category: 'club',
+      organizer: '測試社團',
       starts_at: '2026-12-01T21:30:00+08:00',
       ends_at: '2026-12-02T01:30:00+08:00',
       registration_opens_at: '2026-11-01T08:00:00+08:00',
@@ -386,6 +395,17 @@ async function runApiHttpTests() {
       body: JSON.stringify(body)
     });
 
+    const { organizer, ...legacyBody } = putBody;
+    for (const value of [undefined, null, 123, '   ', '社'.repeat(101)]) {
+      const response = await fetch(baseUrl + '/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + adminToken },
+        body: JSON.stringify({ ...legacyBody, organizer: value })
+      });
+      assert(response.status === 400 && (await response.json()).error.includes('主辦單位'),
+        '拒絕缺漏、空白、型別錯誤或過長主辦單位');
+    }
+    putBody.organizer = '  海洋社 & 資工系  ';
     const putRes = await put(eventId, putBody, adminToken);
     const putJson = await putRes.json();
     assert(putRes.status === 200, '管理員修改活動回傳 200 OK');
@@ -398,6 +418,10 @@ async function runApiHttpTests() {
     const detail = await detailRes.json();
     assert(detail.location === putBody.location && detail.registration_opens_at === '2026-11-01T00:00:00.000Z', '重新查詢可取得修改後的內容');
     assert(detail.category === 'club', '公開詳情回傳更新後的分類');
+
+    assert(detail.organizer === putBody.organizer.trim(), '更新後顯示主辦單位並去除首尾空白');
+    const preserved = await put(eventId, legacyBody, adminToken);
+    assert((await preserved.json()).data.organizer === detail.organizer, '編輯未傳主辦單位時保留原值');
 
     const options = await (await fetch(`${baseUrl}/categories`)).json();
     assert(options.data.map(option => option.value).join(',') === 'lecture,club,sports,other', '分類端點依規格回傳四個選項');

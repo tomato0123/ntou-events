@@ -150,11 +150,11 @@ async function getManagedEvents(currentUser, customPool = null) {
     ? mockEvents.filter(event => user.role === 'admin' || event.manager_id === user.id)
       .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at) || a.id - b.id)
     : (await activePool.query(
-      `SELECT id, title, location, starts_at, ends_at, is_published FROM events
+      `SELECT id, title, location, organizer, starts_at, ends_at, is_published FROM events
        WHERE ($1::boolean OR manager_id = $2)
        ORDER BY starts_at ASC, id ASC`, [user.role === 'admin', user.id])).rows;
   return { data: rows.map(row => ({
-    id: row.id, title: row.title, location: row.location,
+    id: row.id, title: row.title, location: row.location, organizer: row.organizer ?? null,
     starts_at: new Date(row.starts_at).toISOString(),
     ends_at: new Date(row.ends_at).toISOString(),
     is_published: row.is_published === true

@@ -171,6 +171,15 @@ async function runEventJsInDom({ search = '?id=101', token = '', fetchHandler, c
   return elements;
 }
 
+test('US01-05 詳情頁用純文字顯示主辦單位，舊活動不預設校名', async () => {
+  for (const organizer of ['海洋社 & <資工系>', null, undefined]) {
+    const dom = await runEventJsInDom({
+      fetchHandler: async () => ({ ok: true, json: async () => ({ ...sampleEvent, organizer }) })
+    });
+    assert.equal(dom['#event-organizer'].textContent, organizer ?? '未提供');
+  }
+});
+
 test('US-12 詳情頁只為公開活動提供 Google Calendar 連結', async () => {
   const event = { ...sampleEvent, title: '海大 & 海洋', location: '教室, 202' };
   const show = data => runEventJsInDom({

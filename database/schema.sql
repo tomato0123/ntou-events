@@ -30,6 +30,7 @@ CREATE TABLE public.events (
     title VARCHAR(100) NOT NULL,
     description TEXT NOT NULL,
     location VARCHAR(200) NOT NULL,
+    organizer VARCHAR(100),
     category VARCHAR(20) NOT NULL,
     -- 舊資料遷移期間允許 NULL；新活動由後端填入登入建立者。
     manager_id INTEGER,
