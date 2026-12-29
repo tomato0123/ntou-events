@@ -60,7 +60,7 @@ for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manag
   'admin-users.html', 'admin-users.css', 'admin-users.js', 'login.html', 'register.html',
   'verify-email.html', 'account.css', 'account.js', 'account-nav.js', 'event-detail.html',
   'event-detail.css', 'event-detail.js', 'notifications.html', 'notifications.css', 'notifications.js',
-  'calendar-link.js']) {
+  'calendar-link.js', 'privacy.html', 'terms.html', 'policies.css']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
     res.sendFile(path.join(__dirname, '..', file));
   });
