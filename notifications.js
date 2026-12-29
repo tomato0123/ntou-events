@@ -8,9 +8,11 @@
   const list = document.querySelector('#notification-list');
   const status = document.querySelector('#status');
   const readAll = document.querySelector('#read-all');
+  const refresh = document.querySelector('#refresh-notifications');
+  let generation = 0;
   const timeFormat = new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hour12: false
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
   });
 
   function element(tag, className, text) {
@@ -25,8 +27,7 @@
     if (type && message) status.dataset.type = type; else delete status.dataset.type;
   }
 
-  async function api(path, method = 'GET') {
-    const token = window.NtouSession?.getToken() || '';
+  async function api(path, method = 'GET', token = window.NtouSession?.getToken() || '') {
     let response;
     try {
       response = await fetch(`${apiBase}${path}`, {
@@ -39,6 +40,9 @@
     }
     let body = null;
     try { body = await response.json(); } catch { /* 非 JSON 回應 */ }
+    if (token !== (window.NtouSession?.getToken() || '')) {
+      throw Object.assign(new Error('登入狀態已變更。'), { stale: true });
+    }
     if (response.status === 401) {
       window.NtouSession?.clear();
       throw Object.assign(new Error('登入已失效，請重新登入。'), { status: 401 });
@@ -58,11 +62,13 @@
       const mark = element('button', 'button button-outline button-small', '標為已讀');
       mark.type = 'button';
       mark.addEventListener('click', async () => {
+        const current = generation;
         mark.disabled = true;
         try {
           await api(`/users/me/notifications/${item.id}/read`, 'PATCH');
-          await load();
+          if (current === generation) await load();
         } catch (error) {
+          if (error.stale || current !== generation) return;
           mark.disabled = false;
           setStatus('error', error.message);
         }
@@ -74,17 +80,26 @@
   }
 
   async function load() {
-    if (!window.NtouSession?.getToken()) {
+    const current = ++generation;
+    const token = window.NtouSession?.getToken() || '';
+    if (!token) {
       list.replaceChildren();
       readAll.hidden = true;
+      refresh.hidden = true;
+      refresh.disabled = false;
+      setStatus('', '');
       const login = element('a', '', '登入');
       login.href = window.NtouAccount?.loginHref() || 'login.html?return=notifications.html';
       status.replaceChildren('請先', login, '後查看通知。');
       return;
     }
+    refresh.hidden = false;
+    refresh.disabled = true;
+    readAll.disabled = true;
     setStatus('loading', '載入通知中…');
     try {
-      const result = await api('/users/me/notifications');
+      const result = await api('/users/me/notifications', 'GET', token);
+      if (current !== generation) return;
       const items = result.data || [];
       list.replaceChildren(...(items.length
         ? items.map(renderItem)
@@ -93,24 +108,34 @@
       setStatus('', result.unread_count ? `共 ${result.unread_count} 則未讀通知` : '');
       window.NtouAccount?.refresh();
     } catch (error) {
+      if (error.stale || current !== generation) return;
       list.replaceChildren();
       readAll.hidden = true;
       setStatus('error', error.message);
+    } finally {
+      if (current === generation) { refresh.disabled = false; readAll.disabled = false; }
     }
   }
 
   readAll.addEventListener('click', async () => {
+    const current = generation;
     readAll.disabled = true;
     try {
       await api('/users/me/notifications/read-all', 'PATCH');
-      await load();
+      if (current === generation) await load();
     } catch (error) {
-      setStatus('error', error.message);
+      if (!error.stale && current === generation) setStatus('error', error.message);
     } finally {
       readAll.disabled = false;
     }
   });
 
-  window.addEventListener('ntou:session-change', load);
+  refresh.addEventListener('click', load);
+  window.addEventListener('focus', () => { if (window.NtouSession?.getToken()) load(); });
+  window.addEventListener('ntou:session-change', () => {
+    list.replaceChildren();
+    readAll.hidden = true;
+    load();
+  });
   load();
 })();

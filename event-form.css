@@ -213,12 +213,15 @@
 
 /* US-09／NFR-07 異動通知 Email 寄送狀態 */
 .email-status {
-  display: flex;
-  align-items: center;
+  display: grid;
   gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 12px;
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
 }
+
+.email-status h2 { margin: 0; font-size: 18px; }
+.email-status .field-note { margin: 0; overflow-wrap: anywhere; }
 
 .email-status .field-note[data-type="error"] {
   color: #b42318;

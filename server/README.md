@@ -265,6 +265,8 @@ node --test tests/event-detail.test.js
 - **失敗與重試（NFR-07）**：寄信失敗不影響已保存的修改。後端每分鐘自動重寄到期的信件，
   依 1、5、15、60 分鐘退避，嘗試 5 次仍失敗即標為 `failed`。活動負責人在編輯頁可看到寄送狀態與失敗原因，
   並按「重新寄送失敗的通知信」手動重試。
+- 編輯活動時固定顯示「活動通知」區塊，可確認郵件服務是否已設定；狀態查詢失敗時保留提示與「重新整理寄送狀態」。有待寄信件時，頁面每 10 秒更新，直到不再有待寄信件。切換活動或登出後，舊請求不會覆蓋目前畫面。
+- 「我的通知」可手動重新整理、標為已讀或全部已讀。切換帳號或登出後，不顯示先前帳號的延遲查詢結果。
 
 既有資料庫請先備份，再執行 `database/add_notifications.sql`（可重複執行；舊版 US-09 資料表會一併放寬狀態限制）。
 詳細規格見 `docs/us-09-notifications.md`。
@@ -277,6 +279,7 @@ node --test tests/event-detail.test.js
 |---|---|
 | `console`（預設） | 不寄出真實信件，內容印在後端主控台。驗證信狀態為 `console`；異動通知 Email 記為 `logged`，不算已寄出 |
 | `smtp` | 以 Nodemailer 經 SMTP 實際寄出；需設定 `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE`、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM` |
+| `gmail` | 使用 Gmail API 經 HTTPS 寄出；需設定 `GMAIL_CLIENT_ID`、`GMAIL_CLIENT_SECRET`、`GMAIL_REFRESH_TOKEN`、`MAIL_FROM` |
 
 - 設定缺漏或錯誤時，後端啟動會在主控台列出錯誤的**變數名稱**（不印出值），寄信一律失敗並進入重試，**不會改用 console、也不會顯示為已寄出**。
 - SMTP 錯誤寫入日誌、資料庫與回應前，會移除 `SMTP_USER`、`SMTP_PASS`。
@@ -299,7 +302,11 @@ node --test tests/event-detail.test.js
 
 3. 重新啟動後端，主控台不應出現「Email 設定錯誤」。
 4. 以測試信箱註冊帳號（驗證信）；或讓測試帳號報名已公開活動後修改地點（異動通知），到收件匣確認。
-5. 在活動編輯頁查看「異動通知 Email」狀態應為「已寄出」。
+5. 在活動編輯頁查看「活動通知」。成功時顯示「已送交郵件服務」；仍需由收件者核對收件匣與垃圾郵件匣，才能確認實際送達。
+
+雲端使用 Gmail API 時，在部署環境設定 `MAIL_TRANSPORT=gmail`、三個 `GMAIL_*` 及 `MAIL_FROM`，重新部署後確認「活動通知」沒有設定缺漏提示。若需要取得專案寄件帳號的授權，可在本機執行 `node server/authorize-gmail.js "電腦版 OAuth JSON 的完整路徑"`，由寄件帳號擁有者在瀏覽器完成授權，將產生的機密設定填入部署環境。不要貼入 GitHub、HackMD 或測試紀錄。
+
+實際驗收請用專用測試活動與取得同意的收件帳號，準備正式、候補及已取消的報名。修改公開活動的地點後，核對前兩者的站內通知及實際信件，已取消者應不收到。失敗與重試測試應在獨立測試環境執行，不要中斷正式寄信服務。沒有部署憑證或實際收件紀錄時，不能以自動測試通過代替送達驗收。
 
 ```powershell
 npm.cmd run test:mail
@@ -308,6 +315,19 @@ npm.cmd run test:mail
 ```powershell
 npm.cmd run test:us09
 ```
+
+`test:us09` 包含通知、SMTP／Gmail adapter、狀態 API 與通知網頁的 DOM 測試。完整的本機資料庫與郵件協定檢查另用 `test:us09:integration`：
+
+```powershell
+# 僅指向本機測試用 PostgreSQL，帳號須可建立測試資料庫；不可設定 DATABASE_URL。
+$env:PGHOST = '127.0.0.1'
+$env:PGPORT = '5432'
+$env:PGUSER = 'postgres'
+$env:US09_DISPOSABLE_PG = '1'
+npm.cmd run test:us09:integration
+```
+
+程式建立獨立資料庫並於結束後刪除，只連線本機 SMTP 接收器，不對外寄信。涵蓋通知對象、資料庫回滾、SMTP 拒收、重試時間與上限、HTTP 手動重寄、背景重寄及權限。重試到期時間會在測試庫提前，背景輪詢加速至 50ms；產品預設仍為每分鐘執行。此檢查也納入 CI，不能代替校園信箱的實際收件驗收。
 
 ## US-12：公開活動行事曆
 

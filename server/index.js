@@ -62,7 +62,7 @@ for (const file of ['index.html', 'styles.css', 'app.js', 'manager.html', 'manag
   'event-detail.css', 'event-detail.js', 'notifications.html', 'notifications.css', 'notifications.js',
   'calendar-link.js']) {
   app.get(file === 'index.html' ? ['/', '/index.html'] : `/${file}`, (req, res) => {
-    res.sendFile(path.join(__dirname, '..', file));
+    res.sendFile(file, { root: path.join(__dirname, '..') });
   });
 }
 // 後端自行提供網頁時永遠使用同源，支援自訂 PORT 與反向代理。
@@ -475,12 +475,21 @@ async function readManagedEventId(req) {
   return eventId;
 }
 
+function mailDeliveryStatus(status) {
+  const config = checkMailConfig();
+  // Only expose readiness to the event owner. Configuration values and credentials stay on the server.
+  return { ...status, mail: {
+    transport: ['console', 'smtp', 'gmail'].includes(config.transport) ? config.transport : 'unavailable',
+    configured: config.ok
+  } };
+}
+
 app.get(
   '/api/manage/events/:id/notification-emails',
   privateResponse,
   authenticateToken,
   notificationRoute(async req => ({
-    data: await getEventEmailStatus(await readManagedEventId(req))
+    data: mailDeliveryStatus(await getEventEmailStatus(await readManagedEventId(req)))
   }), '查詢 Email 寄送狀態失敗')
 );
 
@@ -490,8 +499,9 @@ app.post(
   authenticateToken,
   notificationRoute(async req => {
     const result = await retryFailedEmails(await readManagedEventId(req));
+    result.status = mailDeliveryStatus(result.status);
     return {
-      message: result.requeued > 0 ? `已重新寄送 ${result.requeued} 封失敗的通知信` : '沒有需要重試的通知信',
+      message: result.requeued > 0 ? `已重新處理 ${result.requeued} 封失敗的通知信，請確認寄送狀態` : '沒有需要重試的通知信',
       data: result
     };
   }, '重試寄送 Email 失敗')
