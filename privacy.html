@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>隱私權政策｜海大活動報名系統</title>
+  <link rel="stylesheet" href="/policies.css">
+</head>
+<body>
+  <main>
+    <header>
+      <a href="/">海大活動報名系統 · NTOU Events</a> / <a href="/terms.html">服務條款</a>
+      <h1>隱私權政策</h1>
+      <small>更新日期 2026 年 12 月 29 日</small>
+    </header>
+    <p>本系統由國立臺灣海洋大學軟體工程課程第八組維護，供校園活動報名與課程展示使用，並非校方官方服務。</p>
+    <h2>我們使用哪些資料</h2>
+    <p>註冊時收集姓名、校園電子郵件、校園身分及選填的性別。系統保存密碼雜湊及信箱驗證狀態，用於登入與資格確認。瀏覽器在分頁工作階段保存登入憑證。</p>
+    <p>報名、候補、取消、出席與通知紀錄用於管理名額、查詢參與歷程及傳送異動消息。管理者限於權限範圍內查看名單。系統保存權限及出席異動紀錄，以供核對。</p>
+    <h2>Google 帳號與寄信授權</h2>
+    <p>只有專案寄件帳號需要授權 Gmail API 的 <code>gmail.send</code> 權限。後端利用該帳號寄送信箱驗證、活動異動與候補遞補通知。一般使用者不必授權自己的 Gmail，系統不讀取收件匣或通訊錄。</p>
+    <p>寄件帳號的 OAuth 更新權杖存放於後端環境設定，用來取得寄信所需的存取權杖。寄信時會將收件地址與郵件內容傳給 Google。系統保留活動異動信的寄送狀態、嘗試次數及錯誤紀錄，以處理重試。Google 使用者資料僅用於上述功能，不出售或用於廣告，並遵循 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API 服務使用者資料政策</a>的有限使用要求。</p>
+    <h2>行事曆與公開資料</h2>
+    <p>加入 Google Calendar 時，預填連結會將公開活動資訊帶到 Google。公開 ICS 訂閱包含所有已發布活動，不含個人報名名單。本系統不讀取你的私人日曆。</p>
+    <h2>資料保存、撤回與刪除</h2>
+    <p>網站使用 Render 提供服務，資料庫由 Neon 託管。網站使用 HTTPS，後端依登入身分及權限限制存取。帳號、報名及相關紀錄於提供服務與課程驗收所需期間保存。取消報名仍會保留取消歷程。</p>
+    <p>寄件帳號持有人可在 <a href="https://myaccount.google.com/connections">Google 帳戶連結設定</a>撤回授權。停止使用寄信服務時，維護者應移除後端權杖。撤回授權不會刪除既有報名資料。</p>
+    <p>如需查詢、更正或刪除資料，請回覆系統驗證信聯絡第八組，或透過課程教師轉交申請。團隊會先核對身分。請勿提供密碼、驗證連結或權杖。</p>
+  </main>
+</body>
+</html>

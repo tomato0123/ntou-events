@@ -1,0 +1,8 @@
+body { margin: 0; background: #fafbf8; color: #183c49; font: 1rem/1.85 system-ui, sans-serif; }
+main { max-width: 44rem; margin: auto; padding: 2rem 6vw 4rem; }
+a { color: #11695e; text-underline-offset: .2em; }
+header { border-bottom: 1px solid #bdd4ce; margin-bottom: 2rem; padding-bottom: 1rem; }
+h1 { margin: 1.5rem 0 0; line-height: 1.4; }
+h2 { margin: 1.8rem 0 .3rem; font-size: 1.25rem; }
+p { margin: .4rem 0; }
+small { color: #53696e; }
